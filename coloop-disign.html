@@ -1,0 +1,1767 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Coloop 智能体设计方案 · v0.1（待确认）</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --ink: #1c2430;
+    --muted: #5b6777;
+    --line: #e2e7ee;
+    --brand: #2563eb;
+    --brand-soft: #eaf1ff;
+    --green: #0f8a5f;
+    --green-soft: #e6f6ef;
+    --amber: #b45309;
+    --amber-soft: #fff4e0;
+    --red: #b42318;
+    --red-soft: #fdecea;
+    --purple: #6d28d9;
+    --purple-soft: #f1eafe;
+    --code-bg: #10161f;
+    --code-ink: #dbe6f2;
+    --radius: 12px;
+    --mono: "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.75;
+  }
+  a { color: var(--brand); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  /* Layout */
+  .layout { display: flex; max-width: 1360px; margin: 0 auto; }
+  aside.toc {
+    width: 260px;
+    flex: 0 0 260px;
+    position: sticky;
+    top: 0;
+    align-self: flex-start;
+    height: 100vh;
+    overflow-y: auto;
+    padding: 28px 18px 28px 22px;
+    border-right: 1px solid var(--line);
+    background: rgba(255,255,255,.65);
+    backdrop-filter: blur(8px);
+  }
+  aside.toc .brand {
+    font-weight: 800;
+    letter-spacing: .5px;
+    font-size: 18px;
+    margin-bottom: 4px;
+  }
+  aside.toc .brand span { color: var(--brand); }
+  aside.toc .sub { font-size: 12px; color: var(--muted); margin-bottom: 18px; }
+  aside.toc ol { list-style: none; margin: 0; padding: 0; counter-reset: toc; }
+  aside.toc li { margin: 2px 0; }
+  aside.toc a {
+    display: block;
+    padding: 5px 8px;
+    border-radius: 7px;
+    color: var(--muted);
+    font-size: 13.5px;
+  }
+  aside.toc a:hover { background: var(--brand-soft); color: var(--brand); text-decoration: none; }
+  aside.toc .toc-sub { padding-left: 14px; }
+  aside.toc .toc-sub a { font-size: 12.5px; padding: 3px 8px; }
+
+  main { flex: 1; min-width: 0; padding: 36px 48px 90px; }
+
+  header.hero {
+    background: linear-gradient(135deg, #0f1b3d 0%, #16357a 55%, #2563eb 100%);
+    color: #fff;
+    border-radius: 18px;
+    padding: 34px 38px;
+    margin-bottom: 30px;
+    position: relative;
+    overflow: hidden;
+  }
+  header.hero::after {
+    content: "";
+    position: absolute;
+    right: -80px; top: -80px;
+    width: 300px; height: 300px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,255,255,.18), transparent 70%);
+  }
+  header.hero h1 { margin: 0 0 8px; font-size: 30px; letter-spacing: .5px; }
+  header.hero p { margin: 6px 0 0; color: #cfdcfb; max-width: 760px; }
+  .badges { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .badge {
+    font-size: 12px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(255,255,255,.14);
+    border: 1px solid rgba(255,255,255,.22);
+  }
+  .badge.warn { background: rgba(255,180,60,.2); border-color: rgba(255,180,60,.45); color: #ffe2ad; }
+
+  section {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 26px 30px;
+    margin-bottom: 22px;
+    box-shadow: 0 1px 2px rgba(16,24,40,.03);
+  }
+  section > h2 {
+    margin: 0 0 4px;
+    font-size: 22px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  section > h2 .num {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--brand);
+    background: var(--brand-soft);
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-weight: 700;
+  }
+  h3 { font-size: 17px; margin: 26px 0 8px; }
+  h4 { font-size: 14.5px; margin: 18px 0 6px; color: #2c3a4b; }
+  p { margin: 8px 0; }
+  .lead { color: var(--muted); margin-top: 4px; }
+  ul, ol { padding-left: 22px; margin: 8px 0; }
+  li { margin: 4px 0; }
+  code {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    background: #eef2f7;
+    padding: 1px 6px;
+    border-radius: 5px;
+    color: #1d3147;
+  }
+  pre {
+    background: var(--code-bg);
+    color: var(--code-ink);
+    padding: 16px 18px;
+    border-radius: 10px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.65;
+    margin: 12px 0;
+  }
+  pre code { background: none; padding: 0; color: inherit; font-size: inherit; }
+  .k { color: #ff9d6b; } .s { color: #9ad47a; } .c { color: #708199; } .f { color: #7cc4ff; } .n { color: #e6c07b; }
+
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13.5px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: #f3f6fa; color: #334155; font-weight: 600; white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  table.compact td, table.compact th { padding: 6px 10px; font-size: 13px; }
+
+  .grid { display: grid; gap: 14px; }
+  .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+  .card {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px 16px;
+    background: #fbfcfe;
+  }
+  .card h4 { margin: 0 0 4px; font-size: 14px; color: var(--ink); }
+  .card p { margin: 4px 0; font-size: 13.5px; color: var(--muted); }
+  .card .tag { font-size: 11.5px; font-weight: 600; letter-spacing: .3px; }
+
+  .pill {
+    display: inline-block;
+    font-size: 12px;
+    padding: 1px 9px;
+    border-radius: 999px;
+    font-weight: 600;
+    margin-right: 4px;
+    white-space: nowrap;
+  }
+  .pill.blue { background: var(--brand-soft); color: var(--brand); }
+  .pill.green { background: var(--green-soft); color: var(--green); }
+  .pill.amber { background: var(--amber-soft); color: var(--amber); }
+  .pill.red { background: var(--red-soft); color: var(--red); }
+  .pill.purple { background: var(--purple-soft); color: var(--purple); }
+  .pill.gray { background: #eef1f5; color: #4a5668; }
+
+  .callout {
+    border-left: 4px solid var(--brand);
+    background: var(--brand-soft);
+    padding: 12px 16px;
+    border-radius: 0 8px 8px 0;
+    margin: 14px 0;
+  }
+  .callout.warn { border-color: #e08a00; background: var(--amber-soft); }
+  .callout.ok { border-color: var(--green); background: var(--green-soft); }
+  .callout strong { display: block; margin-bottom: 2px; }
+
+  /* Arch diagram */
+  .arch {
+    border: 1px dashed #b9c6d8;
+    border-radius: 12px;
+    padding: 16px;
+    background: #fcfdff;
+    margin: 14px 0;
+  }
+  .arch-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin: 10px 0; align-items: stretch; }
+  .arch-box {
+    border: 1px solid #cfd9e6;
+    background: #fff;
+    border-radius: 10px;
+    padding: 10px 12px;
+    min-width: 128px;
+    text-align: center;
+    font-size: 13px;
+    box-shadow: 0 1px 2px rgba(16,24,40,.04);
+  }
+  .arch-box b { display: block; font-size: 13.5px; margin-bottom: 2px; }
+  .arch-box small { color: var(--muted); font-size: 11.5px; line-height: 1.4; display: block; }
+  .arch-box.core { border-color: var(--brand); background: var(--brand-soft); }
+  .arch-box.core b { color: #16408f; }
+  .arch-box.gw { border-color: #0f8a5f; background: var(--green-soft); }
+  .arch-box.ext { border-style: dashed; }
+  .arch-box.wide { min-width: 240px; }
+  .arch-box.tall { min-width: 150px; }
+  .arrow { text-align: center; color: #8ea0b8; font-size: 18px; line-height: 1; }
+  .arch-label { text-align: center; font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+  .flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+  .flow .step {
+    background: #fff; border: 1px solid #cfd9e6; border-radius: 8px;
+    padding: 6px 11px; font-size: 13px; white-space: nowrap;
+  }
+  .flow .step.hl { border-color: var(--brand); background: var(--brand-soft); }
+  .flow .arr { color: #9aa8bb; }
+
+  .tree { font-family: var(--mono); font-size: 12.5px; line-height: 1.75; white-space: pre; background: #f5f7fa; border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; overflow-x: auto; color: #22303f; }
+  .tree .cm { color: #7a8a9c; }
+  .tree .em { color: var(--brand); font-weight: 600; }
+
+  .phase { position: relative; padding-left: 22px; margin: 14px 0; }
+  .phase::before {
+    content: ""; position: absolute; left: 6px; top: 10px; bottom: 10px; width: 2px;
+    background: #dbe3ee;
+  }
+  .phase .dot { position: absolute; left: 0; top: 8px; width: 14px; height: 14px; border-radius: 50%; border: 3px solid var(--brand); background: #fff; }
+  .phase h4 { margin: 0 0 2px; font-size: 15px; }
+  .phase .meta { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+
+  .checklist { list-style: none; padding-left: 0; }
+  .checklist li { padding-left: 26px; position: relative; margin: 8px 0; }
+  .checklist li::before {
+    content: "?"; position: absolute; left: 0; top: 1px;
+    width: 18px; height: 18px; border-radius: 50%;
+    background: var(--amber-soft); color: var(--amber); border: 1px solid #f0c36d;
+    font-size: 12px; font-weight: 700; text-align: center; line-height: 18px;
+  }
+  .checklist li.rec::before { content: "✓"; background: var(--green-soft); color: var(--green); border-color: #9ad8bd; }
+
+  .kv { display: grid; grid-template-columns: 130px 1fr; gap: 4px 14px; font-size: 13.5px; margin: 8px 0; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; }
+
+  footer { color: var(--muted); font-size: 12.5px; text-align: center; padding: 20px 0 10px; }
+
+  @media (max-width: 1000px) {
+    aside.toc { display: none; }
+    main { padding: 20px; }
+    .g2, .g3, .g4 { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+
+<aside class="toc">
+  <div class="brand">Co<span>loop</span></div>
+  <div class="sub">智能体设计方案 · v0.1</div>
+  <ol>
+    <li><a href="#s0">0. 摘要与定位</a></li>
+    <li><a href="#s1">1. 源码分析：Hermes Agent</a></li>
+    <li><a href="#s2">2. 源码分析：OpenClaw</a></li>
+    <li><a href="#s3">3. 横向对比与借鉴结论</a></li>
+    <li><a href="#s4">4. Coloop 总体架构</a></li>
+    <li><a href="#s4-1" class="toc-sub">4.1 技术选型</a></li>
+    <li><a href="#s4-2" class="toc-sub">4.2 目录结构</a></li>
+    <li><a href="#s5">5. 核心子系统设计</a></li>
+    <li><a href="#s5-1" class="toc-sub">5.1 Agent Loop</a></li>
+    <li><a href="#s5-2" class="toc-sub">5.2 LLM Provider 层</a></li>
+    <li><a href="#s5-3" class="toc-sub">5.3 Prompt 组装</a></li>
+    <li><a href="#s5-4" class="toc-sub">5.4 上下文与压缩</a></li>
+    <li><a href="#s5-5" class="toc-sub">5.5 会话与存储</a></li>
+    <li><a href="#s5-6" class="toc-sub">5.6 工具系统与审批</a></li>
+    <li><a href="#s5-7" class="toc-sub">5.7 记忆系统</a></li>
+    <li><a href="#s5-8" class="toc-sub">5.8 Skills</a></li>
+    <li><a href="#s5-9" class="toc-sub">5.9 子智能体</a></li>
+    <li><a href="#s5-10" class="toc-sub">5.10 Gateway 与协议</a></li>
+    <li><a href="#s5-11" class="toc-sub">5.11 Channels</a></li>
+    <li><a href="#s5-12" class="toc-sub">5.12 Cron 调度</a></li>
+    <li><a href="#s5-13" class="toc-sub">5.13 插件系统</a></li>
+    <li><a href="#s5-14" class="toc-sub">5.14 CLI / TUI / 控制台</a></li>
+    <li><a href="#s5-15" class="toc-sub">5.15 可观测与测评（本地）</a></li>
+    <li><a href="#s5-16" class="toc-sub">5.16 Langfuse 可选集成</a></li>
+    <li><a href="#s6">6. 安全模型</a></li>
+    <li><a href="#s7">7. 测试策略</a></li>
+    <li><a href="#s8">8. 里程碑与验收</a></li>
+    <li><a href="#s9">9. 取舍与风险</a></li>
+    <li><a href="#s10">10. 待确认事项</a></li>
+    <li><a href="#s11">11. 实施方案</a></li>
+  </ol>
+</aside>
+
+<main>
+  <header class="hero">
+    <h1>Coloop · 智能体设计方案</h1>
+    <p>基于对 Hermes Agent 与 OpenClaw 两个开源智能体源码的逐模块分析，设计一个 Python 实现的、本地优先、Gateway 驱动的个人智能体运行时。</p>
+    <div class="badges">
+      <span class="badge">版本 v0.1（草案）</span>
+      <span class="badge">日期 2026-12-24</span>
+      <span class="badge">语言 Python 3.12+</span>
+      <span class="badge warn">状态：待确认，未开始开发</span>
+    </div>
+  </header>
+
+  <!-- 0 摘要 -->
+  <section id="s0">
+    <h2><span class="num">00</span>摘要与定位</h2>
+    <p class="lead">一句话定位：<strong>Coloop 是一个本地运行的 Python 智能体 —— 单进程 Gateway 管会话、管通道、管定时任务；模型可换、工具可插、记忆可读、危险动作必须过审批。</strong></p>
+
+    <div class="grid g4" style="margin-top:14px">
+      <div class="card"><h4>取 OpenClaw 之“形”</h4><p>Gateway 控制平面 + WebSocket 协议、permission modes、分层记忆与 provenance、Skills 优先级加载、packs/plugins 扩展。</p></div>
+      <div class="card"><h4>取 Hermes 之“实”</h4><p>单一 Agent 内核、自注册工具表、三阶 Prompt（稳定/上下文/易变）、双阈值压缩、可插拔 memory/context engine、多终端后端。</p></div>
+      <div class="card"><h4>Python 原生</h4><p>asyncio 单进程模型，少依赖、可 pip 安装、可嵌入脚本；核心不依赖任何 Web 框架即可工作。</p></div>
+      <div class="card"><h4>范围克制</h4><p>不做 200 个扩展。首版聚焦：CLI、Web 控制台、回环 WS、基础通道、记忆、技能、Cron、子智能体。</p></div>
+    </div>
+
+    <div class="callout">
+      <strong>设计基线</strong>
+      两参考项目规模差异巨大（Hermes ≈ 1.45 万 Python 文件；OpenClaw ≈ 4.5 万 TS 文件 / 198 个扩展）。Coloop 目标不是复刻体量，而是<strong>保留骨架、去掉长尾</strong>：核心循环约 1.5k 行，全项目首版约 8k–12k 行可运行代码，全部可读、可测、可改。
+    </div>
+  </section>
+
+  <!-- 1 Hermes -->
+  <section id="s1">
+    <h2><span class="num">01</span>源码分析：Hermes Agent（Python · Nous Research）</h2>
+    <p class="lead">特征：<span class="pill blue">Python 3.14</span><span class="pill blue">同步循环 + 线程池</span><span class="pill blue">以 CLI/Gateway 为入口</span><span class="pill blue">50+ 平台适配器</span><span class="pill blue">自改进记忆/技能</span></p>
+
+    <h3>1.1 进程与入口</h3>
+    <div class="flow">
+      <span class="step">CLI <small>cli.py</small></span>
+      <span class="step">Gateway <small>gateway/run.py</small></span>
+      <span class="step">ACP <small>acp_adapter/</small></span>
+      <span class="step">Batch Runner</span>
+      <span class="step">API Server</span>
+      <span class="step">Python Library</span>
+    </div>
+    <p>所有入口汇聚到一个 <code>AIAgent</code>（<code>run_agent.py</code> 是薄门面，循环体在 <code>agent/conversation_loop.py</code>，各阶段在 <code>agent/turn_*.py</code>）。<strong>平台差异只存在于入口层，不进内核。</strong></p>
+
+    <h3>1.2 Agent Loop 关键机制</h3>
+    <ul>
+      <li><strong>内部消息格式统一为 OpenAI 风格</strong>（role / content / tool_calls / tool），再按模式转换到 5 种 API：<code>chat_completions</code>、<code>codex_responses</code>、<code>anthropic_messages</code>、<code>bedrock_converse</code>、<code>codex_app_server</code>。模式由显式参数 → provider 探测 → base URL 启发式 逐级解析。</li>
+      <li><strong>可中断 API 调用</strong>：HTTP 放在后台线程，主线程等待「响应 / 中断事件 / 超时」三者之一；中断即丢弃该响应，不写入历史。</li>
+      <li><strong>严格消息交替</strong>：不允许连续 assistant 或连续 user；只有 tool 角色允许连续（并行工具结果）。</li>
+      <li><strong>工具并发</strong>：单工具主线程直跑；多工具进 <code>ThreadPoolExecutor</code>，交互型工具（如 clarify）强制串行；结果按<em>调用顺序</em>回填，落库按完成顺序，回放时再排序。</li>
+      <li><strong>Agent 级工具拦截</strong>：<code>todo</code> / <code>memory</code> / <code>session_search</code> / <code>delegate_task</code> 在进入通用 dispatcher 前由 <code>agent/tool_executor.py</code> 拦截，直接改 agent 状态。</li>
+      <li><strong>迭代预算 IterationBudget</strong>：默认不限；子智能体有独立预算，由同一 <code>resolve_turn_limit</code> 解析。</li>
+      <li><strong>回退链</strong>：429/5xx/401/403 按 <code>fallback_providers</code> 顺序切换；401/403 先尝试刷新凭证；Codex 推理卡死三次也触发回退。</li>
+      <li><strong>重试回执（retry receipts）</strong>：参数非法、工具名未知、provider 等待三类分别计数，只记数量不记原文。</li>
+      <li><strong>可观测回调</strong>：<code>tool_progress</code> / <code>thinking</code> / <code>reasoning</code> / <code>clarify</code> / <code>step</code> / <code>stream_delta</code> / <code>tool_gen</code> / <code>status</code> 共 8 类，服务 CLI spinner、Gateway 进度消息、ACP 状态。</li>
+    </ul>
+
+    <h3>1.3 Prompt 与上下文</h3>
+    <ul>
+      <li><strong>三阶系统提示</strong>：<span class="pill green">stable</span> 身份（SOUL.md）/工具指引 → <span class="pill green">context</span> 项目上下文文件（AGENTS.md / .hermes.md / CLAUDE.md / .cursorrules）+ git 快照 → <span class="pill green">volatile</span> 技能索引、MEMORY.md、USER.md、时间戳、运行时环境。</li>
+      <li><strong>缓存稳定优先</strong>：系统提示不在对话中途变更（除非用户 /model）；工作树相关行放在 context 末尾，保证不同 worktree 共享最长前缀；Anthropic 缓存断点由 <code>prompt_caching.py</code> 施加。</li>
+      <li><strong>双层压缩</strong>：Gateway 层 85% 兜底（粗估），Agent 循环内 50% 触发（真实 token）；压缩前先刷记忆；保留最近 N 条（默认 20），工具调用与结果成对不拆；压缩产生“子会话”血缘。</li>
+      <li><strong>可插拔 ContextEngine</strong>（ABC）：默认 <code>ContextCompressor</code> 有损摘要，可用插件替换为 lcm 等无损引擎，需显式配置 <code>context.engine</code>，从不自动激活。</li>
+    </ul>
+
+    <h3>1.4 工具系统</h3>
+    <ul>
+      <li><code>tools/registry.py</code> 中央注册表：每个工具模块 import 时调 <code>registry.register(name, toolset, schema, handler, check_fn, requires_env, is_async, ...)</code>，形成单例 <code>ToolEntry</code>。</li>
+      <li>约 70+ 工具、~28 个 toolset；<code>_TOOL_MODULES</code> 显式列出模块，<code>discover_builtin_tools()</code> 按序 import；缺项会让 <code>just check</code> 失败。</li>
+      <li><strong>可用性门控</strong> <code>check_fn</code>：探测 Docker/Modal/Playwright 等外部状态，30 秒 TTL 缓存；短暂抖动走 60 秒“上次成功”宽限，避免工具忽然消失。</li>
+      <li>插件可覆盖内置工具但默认被拒，需 <code>allow_tool_override</code> 显式开启。</li>
+      <li>终端后端 7 种：local / docker / ssh / modal / managed_modal / daytona / vercel_sandbox，加插件后端。</li>
+      <li>MCP 客户端 (<code>tools/mcp/</code>)、<code>execute_code</code> 沙箱、浏览器 (CDP/browser-harness)、视觉、TTS、图像/视频生成、computer-use。</li>
+    </ul>
+
+    <h3>1.5 记忆、技能、会话</h3>
+    <div class="grid g3">
+      <div class="card"><h4>记忆</h4><p>内置 MEMORY.md / USER.md；<code>MemoryManager</code> 把钩子扇出给 provider，外部 memory 插件单活；压缩前强制 flush；字符配额约束。</p></div>
+      <div class="card"><h4>Skills</h4><p>SKILL.md（YAML frontmatter + markdown），agentskills.io 兼容；支持创建、自我改进、按 toolset 条件显示。</p></div>
+      <div class="card"><h4>会话存储</h4><p>SQLite <code>state.db</code> + FTS5；<code>persistence/</code> 定义契约、<code>persistence_assembly.open_persistence()</code> 唯一入口；Gateway 是唯一的规范写入者；压缩产生子会话血缘。</p></div>
+    </div>
+
+    <h3>1.6 审批与安全</h3>
+    <ul>
+      <li><code>approval/gate.py</code>：危险命令检测（硬红线 + 软危险模式 + 远程 VCS 写）、永久/会话允许表、拒绝熔断（连续 3 次 DENY 升级为硬停）。</li>
+      <li><strong>Guardian LLM 智能审批</strong>（<code>approval/smart.py</code>）：可让模型判断命令风险，但判定结果受严格约束。</li>
+      <li>YOLO 环境变量在 import 时冻结为常量 —— 防止技能进程内改 env 绕过审批（提示注入提权路径）。这个细节很值得借鉴。</li>
+      <li>Gateway 侧有审批往返等待、DM pairing 授权、多 profile 隔离（每个 agent 独立 HERMES_HOME）。</li>
+    </ul>
+
+    <h3>1.7 调度与扩展</h3>
+    <p>Cron 是一等公民的“代理任务”（不是 shell 任务）：JSON 存储，支持多种调度格式，可附技能/脚本，结果投递到任一平台。插件来源三处：<code>~/.hermes/plugins</code>、<code>.hermes/plugins</code>、pip entry points；<code>PluginManager</code> 负责发现、加载、hook。</p>
+  </section>
+
+  <!-- 2 OpenClaw -->
+  <section id="s2">
+    <h2><span class="num">02</span>源码分析：OpenClaw（TypeScript · OpenClaw Foundation）</h2>
+    <p class="lead">特征：<span class="pill purple">TypeScript / Node 24+</span><span class="pill purple">pnpm monorepo</span><span class="pill purple">Gateway 控制平面</span><span class="pill purple">WebSocket 协议</span><span class="pill purple">插件生态</span></p>
+
+    <h3>2.1 核心理念</h3>
+    <div class="callout">
+      <strong>“可信的 Gateway，不可信的 executor，策略由代码强制。”</strong>
+      每台主机<strong>只有一个常驻 Gateway</strong>，连接所有通道；其余一切（CLI、TUI、桌面/手机 App、浏览器 Control UI、无头 nodes）都<strong>通过 WebSocket 连它</strong>，默认 <code>127.0.0.1:18789</code>。
+    </div>
+
+    <h3>2.2 组件与连接模型</h3>
+    <table class="compact">
+      <tr><th>组件</th><th>职责</th></tr>
+      <tr><td><b>Gateway</b></td><td>保持通道与 provider 连接；应答请求并广播事件（agent / chat / presence / health / heartbeat / cron）；同端口托管 Canvas 控件。</td></tr>
+      <tr><td><b>Clients</b></td><td>macOS/iOS/Android App、CLI、TUI、Web 控制台、自动化；发请求收事件。</td></tr>
+      <tr><td><b>Nodes</b></td><td>以 <code>role: node</code> 接入的设备，提供 <code>camera.*</code>、<code>screen.record</code>、<code>location.get</code>、<code>canvas.*</code> 等能力。</td></tr>
+      <tr><td><b>WebChat / Control UI</b></td><td>浏览器界面，读历史、发消息、管理会话与设置。</td></tr>
+    </table>
+
+    <h3>2.3 线协议（WS）</h3>
+    <pre><code><span class="c">// 第一帧必须是 connect（否则关闭连接），签名挑战 nonce</span>
+{ <span class="f">type</span>: <span class="s">"req"</span>, <span class="f">method</span>: <span class="s">"connect"</span>, <span class="f">params</span>: { auth, deviceIdentity, role, caps, commands, permissions } }
+{ <span class="f">type</span>: <span class="s">"res"</span>, <span class="f">id</span>, <span class="f">ok</span>: true, <span class="f">payload</span>: { type: <span class="s">"hello-ok"</span>, features: { methods, events }, snapshot } }
+
+<span class="c">// 之后：请求-应答 / 事件</span>
+{ <span class="f">type</span>: <span class="s">"req"</span>, <span class="f">id</span>, <span class="f">method</span>: <span class="s">"agent"</span>, <span class="f">params</span>: { sessionKey, message, idempotencyKey } }
+{ <span class="f">type</span>: <span class="s">"res"</span>, <span class="f">id</span>, <span class="f">ok</span>: true, <span class="f">payload</span>: { runId, acceptedAt } }   <span class="c">// 立即受理，异步执行</span>
+{ <span class="f">type</span>: <span class="s">"event"</span>, <span class="f">event</span>: <span class="s">"agent"</span>, <span class="f">payload</span>: { stream: <span class="s">"tool" | "assistant" | "lifecycle"</span>, ... }, seq }
+</code></pre>
+    <ul>
+      <li><code>send</code> / <code>agent</code> 需要幂等键，重试不会重复执行。</li>
+      <li>认证模式：token / password / trusted-proxy / none；每个连接携带<strong>设备身份</strong>，新设备需配对，配对后发 device token；<code>platform</code>/<code>deviceFamily</code> 变了要重新配对。</li>
+      <li>事件不重放 —— 断线补齐靠重新拉状态（<code>stateVersion</code>）。</li>
+    </ul>
+
+    <h3>2.4 Agent Loop：异步 run + 流式事件</h3>
+    <ul>
+      <li><code>agent</code> RPC 校验参数 → 找会话 → 立即返回 <code>{ runId, acceptedAt }</code>；<code>agent.wait</code> 等最终状态（默认等 30s，只停等待不停 run）。</li>
+      <li>事件流三类：<code>assistant</code>（文本增量）、<code>tool</code>（工具起止/更新）、<code>lifecycle</code>（start / finishing / end / error，带 aborted 原因）。</li>
+      <li><strong>会话内串行</strong>：同一会话一次只跑一个 turn；通道可选队列模式 <code>steer</code> / <code>followup</code> / <code>collect</code> / <code>interrupt</code>。</li>
+      <li><strong>插件钩子</strong>（类型化）：<code>before_model_resolve</code>、<code>before_prompt_build</code>、<code>before_agent_reply</code>、<code>agent_end</code>、<code>before/after_compaction</code>、<code>before/after_tool_call</code>、<code>tool_result_persist</code>、<code>message_received/sending/sent</code>、<code>session_start/end</code>、<code>gateway_start/stop</code>。内置钩子用 <code>HOOK.md</code> 描述。</li>
+      <li><strong>回复整形</strong>：仅 <code>NO_REPLY</code> 视为静默；空回复会再问模型一次（不重跑工具）；工具失败且无文字时强制给警告；改文件后未验证会提醒复查。</li>
+      <li><strong>超时矩阵</strong>：wait 30s / 单次模型尝试 48h / 模型空闲 120s（云）或 300s（自托管）/ provider HTTP 超时 / cron 独立超时。等待审批不计时，等待 ask_user 计时。</li>
+    </ul>
+
+    <h3>2.5 记忆架构（Memory Core 默认插件）</h3>
+    <table class="compact">
+      <tr><th>层级</th><th>位置</th><th>写入者</th><th>何时可见</th></tr>
+      <tr><td>Instructions</td><td><code>AGENTS.md</code> 等指令文件</td><td>用户</td><td>会话开始</td></tr>
+      <tr><td>Curated core</td><td><code>MEMORY.md</code>、<code>USER.md</code></td><td>用户或 agent</td><td>合格会话开始时（限额内）</td></tr>
+      <tr><td>Episodic</td><td><code>memory/YYYY-MM-DD.md</code>、会话转录</td><td>agent</td><td>检索时</td></tr>
+      <tr><td>Prospective</td><td>Standing intents、cron</td><td>intent 工具 / 调度</td><td>触发或到期时</td></tr>
+    </table>
+    <ul>
+      <li><strong>Provenance（来源标记）</strong>：每条记忆标注 <code>owner</code> / <code>agent</code> / <code>untrusted</code> / <code>system</code>。来自网页、工具输出、群聊他人内容的都算 untrusted；<em>文本自称“来自 owner”不会改变来源</em>。一个 turn 内只要调过网络工具，之后写入的记忆整轮记为 untrusted。</li>
+      <li><strong>两车道召回</strong>：<br>
+        Lane 1（零模型调用）：会话开始注入核心文件 + <code>memory_search</code> 按 相关度 / 年龄（30 天半衰期）/ 重要度 排序 + 触发器（每条消息最多 3 条，只对 MEMORY/USER 生效）。<br>
+        Lane 2（升级）：Active memory 在回复前做深度检索，默认仅在问“过去”且 Lane 1 未命中时触发。</li>
+      <li><strong>条目注释语法</strong>：<code>&lt;!-- trigger: a, b --&gt; &lt;!-- importance: 9 --&gt; &lt;!-- project: github.com/x/y --&gt;</code>；项目标签取自 git origin，克隆/工作树共享。</li>
+      <li>搜索不会把结果写回 curated 文件；Memory Core 只是“默认插件”，可整体替换。</li>
+    </ul>
+
+    <h3>2.6 Skills 与插件</h3>
+    <ul>
+      <li>Skill = 目录 + <code>SKILL.md</code>（YAML frontmatter + 正文），可带脚本/参考文件。同名冲突按 7 级优先级：工作区 → 项目 agent → 个人 agent → 托管库 → Workshop → 内置 → extraDirs。</li>
+      <li><strong>Skill Workshop</strong>：agent 从工作中学会的技能，带变更历史和撤销；ClawHub 为公共目录。</li>
+      <li><strong>插件</strong>可提供：channel、model provider、CLI backend（harness）、tool、hook、media provider。统一用插件 SDK 的 <code>api.on(...)</code>、<code>api.registerTool(...)</code> 等；<code>extensions/</code> 下约 198 个内建扩展。安装：<code>openclaw plugins install &lt;pkg&gt;</code>（ClawHub 默认，可指定 npm/local）。</li>
+    </ul>
+
+    <h3>2.7 权限与审批</h3>
+    <table class="compact">
+      <tr><th>模式</th><th>security / ask</th><th>行为</th></tr>
+      <tr><td><code>deny</code></td><td>deny / off</td><td>禁止 host exec</td></tr>
+      <tr><td><code>allowlist</code></td><td>allowlist / off</td><td>仅白名单，未命中静默拒绝</td></tr>
+      <tr><td><code>ask</code></td><td>allowlist / on-miss</td><td>命中放行，未命中问人</td></tr>
+      <tr><td><code>auto</code></td><td>allowlist / on-miss</td><td>未命中由自动审查者（可为 LLM）判定：放行 / 拒绝 / 问人</td></tr>
+      <tr><td><code>full</code></td><td>full / off</td><td>不弹审批（仍有剩余安全检查）</td></tr>
+    </table>
+    <p>会话级权限模式另有 Read only / Ask me / Auto-review / Full access 四档。<code>strictInlineEval</code> 要求 <code>python -c</code> 等内联代码也必须审批，即使 full 模式。</p>
+
+    <h3>2.8 会话与存储</h3>
+    <ul>
+      <li>会话路由：DM 默认共享主会话；群组/房间默认按群隔离；cron 每次新会话；webhook 按 hook 隔离。<code>session.dmScope</code> 可设 <code>main</code> / <code>per-peer</code> / <code>per-channel-peer</code> / <code>per-account-channel-peer</code>；<code>identityLinks</code> 把多通道同一人合并。</li>
+      <li>压缩：达到 85% 窗口（或窗口减回复预算，取小）触发，把旧消息压成一个 <strong>checkpoint</strong>；<strong>完整会话仍保留</strong>，压缩只改“模型看到什么”；provider 报超长时压缩一次重试。</li>
+      <li>状态在 <code>~/.openclaw</code>（sqlite 存会话）；支持存储位置加密与导出。</li>
+    </ul>
+  </section>
+
+  <!-- 3 对比 -->
+  <section id="s3">
+    <h2><span class="num">03</span>横向对比与对 Coloop 的借鉴结论</h2>
+
+    <table>
+      <tr><th style="width:130px">维度</th><th>Hermes Agent</th><th>OpenClaw</th><th style="width:230px">Coloop 选择</th></tr>
+      <tr><td>语言/运行时</td><td>Python 3.14，同步 + 线程池</td><td>TypeScript / Node 24，pnpm monorepo</td><td>Python 3.12+，asyncio 单进程</td></tr>
+      <tr><td>拓扑</td><td>多入口各自起 agent；gateway 负责消息平台</td><td>唯一 Gateway，所有客户端与 node 经 WS 接入</td><td><b>Gateway 为唯一权威</b>，CLI 可内嵌也可远程连</td></tr>
+      <tr><td>对外协议</td><td>无统一 WS 协议；平台适配器各自为政</td><td>JSON over WebSocket：req/res/event + 握手 + 配对</td><td>简化版 WS 协议（保留 req/res/event 与 connect 语义）</td></tr>
+      <tr><td>Agent 循环</td><td>同步可中断循环，5 种 API 模式，工具并发线程池</td><td>异步 run + 流式事件 + 队列模式，插件钩子丰富</td><td>async generator 产出事件；一套内部消息格式；工具并发 gather</td></tr>
+      <tr><td>Prompt</td><td>三阶缓存（stable/context/volatile），prompt caching</td><td>基础 prompt + skills + bootstrap + per-run 覆盖</td><td>三阶结构 + 会话内不漂移；记录 hash 便于缓存</td></tr>
+      <tr><td>上下文压缩</td><td>双阈值（50% 循环内 / 85% 网关）；ContextEngine 可插拔</td><td>85% 触发 checkpoint；原会话完整保留；context engine 可插拔</td><td>保留原始转录 + 派生 checkpoint；ContextEngine ABC 可插拔</td></tr>
+      <tr><td>存储</td><td>SQLite + FTS5，session 血缘，Gateway 唯一写者</td><td>SQLite，会话/状态存于 state dir</td><td>SQLite (WAL) + FTS5，Gateway 唯一写者，schema 迁移版本化</td></tr>
+      <tr><td>工具</td><td>中央注册表 + import 自注册 + check_fn 门控 + toolset</td><td>插件注册工具 + 会话级 tool allow/deny 策略</td><td>装饰器注册 + Pydantic 参数 + 能力标签 + 可用性探针缓存</td></tr>
+      <tr><td>审批</td><td>危险命令模式 + 白名单 + guardian LLM + 拒绝熔断</td><td>5 档 exec mode + 会话权限模式 + 自动审查者</td><td>4 档会话模式 + 规则引擎 + 可选 LLM 复审 + 白名单</td></tr>
+      <tr><td>记忆</td><td>MEMORY.md/USER.md + 插件 provider，压缩前 flush</td><td>四层 + provenance + 两车道召回 + 触发器</td><td>四层精简版 + provenance + FTS/BM25 打分 + 触发器</td></tr>
+      <tr><td>Skills</td><td>SKILL.md + agentskills 标准 + 自我改进</td><td>SKILL.md + 7 级优先级 + Workshop + ClawHub</td><td>SKILL.md + 4 级来源 + 渐进披露 + 可选 Workshop</td></tr>
+      <tr><td>子智能体</td><td>delegate_task，隔离上下文，独立预算</td><td>sessions_spawn/sessions_yield，深度上限，可线程绑定</td><td>spawn_subagent，隔离消息，独立预算，深度/并发上限</td></tr>
+      <tr><td>定时</td><td>cron 即代理任务，可附技能，投递到平台</td><td>cron + heartbeat + standing intents</td><td>cron 即代理任务，投递目标抽象为 channel+peer</td></tr>
+      <tr><td>扩展</td><td>插件（3 来源）+ 专用插件类型（memory/context engine）</td><td>插件 SDK，198 内建扩展，ClawHub</td><td>entry points + 本地目录，插件类型：tool/channel/provider/hook</td></tr>
+      <tr><td>体量</td><td>≈1.45 万 py 文件，7 万测试</td><td>≈4.5 万 ts 文件</td><td>首版 8k–12k 行，单仓库，零外部服务可跑</td></tr>
+    </table>
+
+    <div class="grid g2">
+      <div class="card"><h4>✓ 立即吸收的 6 个设计</h4>
+        <ol style="margin:4px 0 0;padding-left:18px">
+          <li>Gateway 为唯一会话权威，其余都是客户端</li>
+          <li>压缩只改“模型看到什么”，原始转录永远保留</li>
+          <li>记忆 provenance（来源）独立于文本，网络来源永不可升权</li>
+          <li>危险动作分级：只读 → 询问 → 自动 → 完全，且审批在代码层强制</li>
+          <li>Skills 渐进披露：系统提示只放索引，按需读正文</li>
+          <li>Agent 级工具（memory/todo/session_search/delegate）内核拦截</li>
+        </ol>
+      </div>
+      <div class="card"><h4>✗ 明确不做的</h4>
+        <ul style="margin:4px 0 0;padding-left:18px">
+          <li>不实现 Node 设备协议（camera/screen 等）</li>
+          <li>不做 20+ 通道；首批只做 console / WebChat / Telegram / Webhook</li>
+          <li>不做多机云 worker、云端持久沙箱</li>
+          <li>不做语音/视频/Canvas/浏览器自动化首版</li>
+          <li>不追求 agentskills 全兼容之外的技能市场</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 总体架构 -->
+  <section id="s4">
+    <h2><span class="num">04</span>Coloop 总体架构</h2>
+    <p class="lead">四条主线：<strong>控制平面（Gateway）</strong> → <strong>执行内核（AgentLoop）</strong> → <strong>能力面（Tools / Providers / Memory / Skills）</strong> → <strong>触发面（Channels / Cron / Subagents / CLI）</strong>。</p>
+
+    <div class="arch">
+      <div class="arch-row">
+        <div class="arch-box ext"><b>CLI / TUI</b><small>coloop chat · run</small></div>
+        <div class="arch-box ext"><b>Web 控制台</b><small>浏览器内嵌静态页</small></div>
+        <div class="arch-box ext"><b>Channels</b><small>console · webchat<br>telegram · webhook</small></div>
+        <div class="arch-box ext"><b>Cron / 自动化</b><small>定时与事件触发</small></div>
+      </div>
+      <div class="arrow">▼ &nbsp; 统一消息入口：{channel, peer, text, attachments, reply_to}</div>
+      <div class="arch-row">
+        <div class="arch-box gw wide"><b>Gateway（asyncio 单进程 · 唯一权威）</b>
+          <small>入站路由 · 会话键解析 · 准入队列(steer/followup/collect/interrupt) · 审批往返 · 事件广播(WS) · 调度器 · 通道生命周期</small>
+        </div>
+      </div>
+      <div class="arrow">▼</div>
+      <div class="arch-row">
+        <div class="arch-box core tall"><b>AgentLoop</b><small>build prompt → call LLM → tool calls → approval → execute → loop</small></div>
+        <div class="arch-box tall"><b>ContextEngine</b><small>token 估算 · 压缩阈值 · checkpoint 生成</small></div>
+        <div class="arch-box tall"><b>PromptBuilder</b><small>stable / context / volatile 三阶</small></div>
+        <div class="arch-box tall"><b>EventBus</b><small>run/message/tool/lifecycle 事件</small></div>
+      </div>
+      <div class="arrow">▼</div>
+      <div class="arch-row">
+        <div class="arch-box"><b>Providers</b><small>openai 兼容 · anthropic · ollama<br>router / fallback</small></div>
+        <div class="arch-box"><b>Tools</b><small>fs · shell · web · memory<br>skills · todo · delegate · cron</small></div>
+        <div class="arch-box"><b>Approval</b><small>模式 · 规则 · 白名单 · LLM 复审</small></div>
+        <div class="arch-box"><b>Plugins</b><small>entry points · 本地目录</small></div>
+      </div>
+      <div class="arrow">▼</div>
+      <div class="arch-row">
+        <div class="arch-box"><b>SessionStore</b><small>SQLite WAL + FTS5</small></div>
+        <div class="arch-box"><b>Memory</b><small>MEMORY/USER/日志 + 索引</small></div>
+        <div class="arch-box"><b>Skills</b><small>SKILL.md 发现与加载</small></div>
+        <div class="arch-box"><b>StateDir</b><small>~/.coloop</small></div>
+      </div>
+    </div>
+
+    <h3 id="s4-1">4.1 技术选型</h3>
+    <table class="compact">
+      <tr><th>层</th><th>选择</th><th>理由</th></tr>
+      <tr><td>语言</td><td>Python 3.12+（可用 3.11）</td><td>asyncio、TaskGroup、ExceptionGroup 成熟；tomllib 内置</td></tr>
+      <tr><td>HTTP 客户端</td><td><code>httpx</code></td><td>async 流式 SSE 解析、超时控制、连接池</td></tr>
+      <tr><td>数据模型</td><td><code>pydantic v2</code> + <code>pydantic-settings</code></td><td>配置校验、工具参数 JSON Schema 自动生成</td></tr>
+      <tr><td>存储</td><td>stdlib <code>sqlite3</code>（WAL）+ FTS5</td><td>零依赖；单写者串行化；FTS5 支持 BM25</td></tr>
+      <tr><td>Web / WS</td><td><code>fastapi</code> + <code>uvicorn</code>（作为可选 extra）</td><td>同端口托管 WS 与控制台静态页；核心 CLI 不装也能跑</td></tr>
+      <tr><td>前端</td><td><b>Vue 3</b>（<code>&lt;script setup&gt;</code>）+ <b>TypeScript</b> + Vite</td><td>组合式 API + 类型化 WS 事件；构建产物 <code>dist/</code> 由 Gateway 托管；开发期 Vite 代理 <code>/api</code> 与 <code>/ws</code></td></tr>
+      <tr><td>前端状态 / 路由</td><td><code>pinia</code> + <code>vue-router</code></td><td>会话/运行事件状态集中管理；多页面（聊天/会话/记忆/技能/定时/设置）</td></tr>
+      <tr><td>前端 UI / 测试</td><td>原生 CSS 变量（或 Element Plus 可选）；<code>vitest</code> + <code>vue-tsc</code></td><td>少依赖；类型检查进 CI</td></tr>
+      <tr><td>CLI</td><td><code>typer</code> + <code>rich</code> + <code>prompt_toolkit</code></td><td>子命令、流式渲染、多行输入/历史/补全</td></tr>
+      <tr><td>配置</td><td>TOML：<code>~/.coloop/coloop.toml</code>（读 <code>tomllib</code>，写 <code>tomli_w</code>）</td><td>可读、无 YAML 缩进坑、标准库读</td></tr>
+      <tr><td>日志</td><td>stdlib <code>logging</code> + 结构化 JSON 可选</td><td>少依赖</td></tr>
+      <tr><td>测试</td><td><code>pytest</code> + <code>pytest-asyncio</code> + 假 Provider</td><td>全离线可测</td></tr>
+    </table>
+    <div class="callout">
+      <strong>可选依赖分组</strong>
+      <code>coloop</code> 基础安装只含 CLI/核心（httpx、pydantic、typer、rich、prompt_toolkit、tomli_w）；<code>coloop[gateway]</code> 加 fastapi/uvicorn/websockets；<code>coloop[telegram]</code>；<code>coloop[langfuse]</code>；<code>coloop[dev]</code>。核心逻辑不 import fastapi。<strong>前端单独构建</strong>：<code>frontend/</code> 用 Node 20+ / pnpm 构建，产物 <code>src/coloop/web/dist/</code> 随包发布；用户不需要 Node 也能用控制台。
+    </div>
+
+    <h3 id="s4-2">4.2 目录结构</h3>
+    <div class="tree"><span class="em">coloop/</span>
+├── pyproject.toml                <span class="cm"># 项目元数据、entry points: coloop = coloop.cli:main</span>
+├── README.md
+├── <span class="em">src/coloop/</span>
+│   ├── __main__.py               <span class="cm"># python -m coloop</span>
+│   ├── cli.py                    <span class="cm"># typer 根命令 + 子命令注册</span>
+│   ├── config.py                 <span class="cm"># ColoopConfig (pydantic) / 默认值 / 读写 / 路径解析</span>
+│   ├── paths.py                  <span class="cm"># §COLOOP_HOME 解析、profile 隔离</span>
+│   ├── <span class="em">core/</span>
+│   │   ├── loop.py               <span class="cm"># AgentLoop：async 事件生成器</span>
+│   │   ├── events.py             <span class="cm"># RunEvent 联合类型 + EventBus</span>
+│   │   ├── context.py            <span class="cm"># ContextEngine ABC + TokenBudget</span>
+│   │   ├── compaction.py         <span class="cm"># CheckpointCompactor（默认实现）</span>
+│   │   ├── prompt.py             <span class="cm"># PromptBuilder 三阶拼装</span>
+│   │   ├── budget.py             <span class="cm"># IterationBudget</span>
+│   │   └── errors.py             <span class="cm"># 错误分类：Retryable/Fatal/ToolError/Aborted</span>
+│   ├── <span class="em">llm/</span>
+│   │   ├── base.py               <span class="cm"># Provider ABC, ChatRequest, LLMEvent, ToolCall</span>
+│   │   ├── openai_compat.py      <span class="cm"># /v1/chat/completions 流式（兼容绝大多数网关）</span>
+│   │   ├── anthropic.py          <span class="cm"># Messages API 原生适配</span>
+│   │   ├── ollama.py             <span class="cm"># 复用 openai_compat + 本地默认值</span>
+│   │   ├── router.py             <span class="cm"># 选择/回退/重试/限流退避</span>
+│   │   └── tokens.py             <span class="cm"># 粗略 token 估算 + 模型窗口表</span>
+│   ├── <span class="em">tools/</span>
+│   │   ├── base.py               <span class="cm"># ToolContext / ToolResult / ToolSpec / 能力标签</span>
+│   │   ├── registry.py           <span class="cm"># @tool 装饰器、按 agent 启用/禁用、可用性探针</span>
+│   │   ├── executor.py           <span class="cm"># 并行/串行调度、超时、结果截断与顺序回填</span>
+│   │   ├── approval.py           <span class="cm"># 规则引擎 + 白名单 + 可选 LLM 复审</span>
+│   │   ├── builtin/
+│   │   │   ├── files.py          <span class="cm"># read/write/edit/glob/grep</span>
+│   │   │   ├── shell.py          <span class="cm"># exec（前台/后台）、kill</span>
+│   │   │   ├── web.py            <span class="cm"># web_fetch、web_search（可插拔后端）</span>
+│   │   │   ├── memory_tool.py    <span class="cm"># memory_read/write/search</span>
+│   │   │   ├── session_tool.py   <span class="cm"># session_search</span>
+│   │   │   ├── skills_tool.py    <span class="cm"># skill_list / skill_view / skill_manage</span>
+│   │   │   ├── agent_tools.py    <span class="cm"># todo, clarify, delegate_task</span>
+│   │   │   └── cron_tool.py      <span class="cm"># cron_list/add/remove</span>
+│   │   └── mcp.py                <span class="cm"># MCP 客户端（阶段 5，可选）</span>
+│   ├── <span class="em">memory/</span>
+│   │   ├── store.py              <span class="cm"># 文件读写 + 限额 + provenance 注释</span>
+│   │   ├── index.py              <span class="cm"># 条目解析、FTS5 索引维护</span>
+│   │   ├── recall.py             <span class="cm"># 打分（相关度/年龄/重要度）、触发器匹配</span>
+│   │   └── flush.py              <span class="cm"># 压缩前/回合末记忆刷写</span>
+│   ├── <span class="em">skills/</span>
+│   │   ├── loader.py             <span class="cm"># 多来源发现、优先级合并、frontmatter 解析</span>
+│   │   └── render.py             <span class="cm"># 索引文本生成、正文按需加载</span>
+│   ├── <span class="em">sessions/</span>
+│   │   ├── db.py                 <span class="cm"># 连接、迁移、事务</span>
+│   │   ├── repo.py               <span class="cm"># sessions/messages/runs/compactions CRUD</span>
+│   │   ├── keys.py               <span class="cm"># session key 规则 + dm scope</span>
+│   │   └── queue.py              <span class="cm"># 每会话单飞锁、准入与队列模式</span>
+│   ├── <span class="em">gateway/</span>
+│   │   ├── app.py                <span class="cm"># FastAPI app：WS + REST + 静态控制台</span>
+│   │   ├── protocol.py           <span class="cm"># 帧模型、错误码、版本</span>
+│   │   ├── auth.py               <span class="cm"># token、本机免鉴权、配对码</span>
+│   │   ├── router.py             <span class="cm"># 入站消息 → 会话 → 运行</span>
+│   │   └── lifecycle.py          <span class="cm"># 启动/排空/关闭（处理中任务收尾）</span>
+│   ├── <span class="em">channels/</span>
+│   │   ├── base.py               <span class="cm"># ChannelAdapter ABC：start/stop/send/on_message</span>
+│   │   ├── console.py            <span class="cm"># 进程内直连（CLI 内嵌模式）</span>
+│   │   ├── webchat.py            <span class="cm"># WS 请求自带回复（同步等待）</span>
+│   │   ├── telegram.py           <span class="cm"># 长轮询 Bot API</span>
+│   │   └── webhook.py            <span class="cm"># 通用入站/出站 HTTP</span>
+│   ├── <span class="em">cron/</span>
+│   │   ├── store.py              <span class="cm"># jobs.json 原子读写</span>
+│   │   ├── schedule.py           <span class="cm"># cron 表达式/间隔/单次 → next_run</span>
+│   │   └── scheduler.py          <span class="cm"># tick 循环、并发去重、错过合并、投递</span>
+│   ├── <span class="em">subagents/</span>
+│   │   └── spawn.py              <span class="cm"># 子循环、深度/并发上限、结果回传</span>
+│   ├── <span class="em">security/</span>
+│   │   ├── policy.py             <span class="cm"># 权限模式 + 决策结果</span>
+│   │   ├── rules.py              <span class="cm"># 危险命令规则库</span>
+│   │   └── sandbox.py            <span class="cm"># 工作区路径限制、env 清理（可选 docker）</span>
+│   ├── <span class="em">plugins/</span>
+│   │   ├── api.py                <span class="cm"># PluginAPI 门面</span>
+│   │   ├── loader.py             <span class="cm"># entry points + ~/.coloop/plugins</span>
+│   │   └── hooks.py              <span class="cm"># 事件钩子注册与触发</span>
+│   ├── <span class="em">web/</span>                    <span class="cm"># 控制台构建产物（vite build 输出到 coloop/web/dist，由 Gateway 托管）</span>
+│   └── <span class="em">tui/</span>
+│       └── repl.py               <span class="cm"># prompt_toolkit 交互式 REPL、斜杠命令补全</span>
+├── <span class="em">frontend/</span>                     <span class="cm"># Vue 3 + TypeScript 控制台（Vite 工程，独立 package.json）</span>
+│   ├── package.json / vite.config.ts / tsconfig.json / index.html
+│   └── src/ (main.ts, App.vue, router/, stores/, api/, components/, views/)
+├── tests/                        <span class="cm"># 与 src 镜像的单元/集成测试</span>
+├── examples/                     <span class="cm"># 示例配置、示例自定义工具、示例插件</span>
+└── docs/                         <span class="cm"># 本设计文档 + 用户手册</span>
+</div>
+  </section>
+
+  <!-- 5 子系统 -->
+  <section id="s5">
+    <h2><span class="num">05</span>核心子系统设计</h2>
+
+    <!-- 5.1 -->
+    <h3 id="s5-1">5.1 Agent Loop</h3>
+    <p>核心签名：<code>async def run_turn(ctx: RunContext) -&gt; AsyncIterator[RunEvent]</code>。上层（Gateway/CLI）消费事件并转发到对应通道。</p>
+    <div class="flow">
+      <span class="step hl">1 受理</span><span class="arr">→</span>
+      <span class="step">2 取会话历史</span><span class="arr">→</span>
+      <span class="step">3 组装 Prompt</span><span class="arr">→</span>
+      <span class="step">4 压缩检查</span><span class="arr">→</span>
+      <span class="step">5 LLM 调用（流式）</span><span class="arr">→</span>
+      <span class="step hl">6 有 tool_calls？</span><span class="arr">→</span>
+      <span class="step">7 审批 → 执行 → 回填</span><span class="arr">→</span>
+      <span class="step">回到 4</span>
+    </div>
+    <pre><code><span class="k">@dataclass</span>
+<span class="k">class</span> <span class="n">RunContext</span>:
+    session_id: <span class="f">str</span>
+    agent_id: <span class="f">str</span>                 <span class="c"># 默认 "main"</span>
+    workspace: Path
+    permission_mode: Literal[<span class="s">"read_only"</span>, <span class="s">"ask"</span>, <span class="s">"auto"</span>, <span class="s">"full"</span>]
+    budget: IterationBudget       <span class="c"># 默认 max_turns=40，可配；子智能体独立预算</span>
+    model_override: <span class="f">str</span> | <span class="k">None</span>
+    stream_reply: <span class="f">bool</span>
+    abort: asyncio.Event          <span class="c"># 中断信号：/stop 或新消息 steer</span>
+    emit: Callable[[RunEvent], Awaitable[<span class="k">None</span>]]
+
+<span class="k">async def</span> <span class="f">run_turn</span>(ctx: RunContext, user_input: UserInput) -&gt; AsyncIterator[RunEvent]:
+    history = repo.load_model_messages(ctx.session_id)      <span class="c"># 已应用 checkpoint 的“模型视图”</span>
+    system = prompt_builder.build(ctx)                       <span class="c"># 三阶、会话内缓存</span>
+    tools = registry.schemas_for(ctx.agent_id, ctx.permission_mode)
+    <span class="k">while not</span> ctx.budget.exhausted:
+        messages = context_engine.fit(system, history, budget=...)   <span class="c"># 必要时压缩</span>
+        <span class="k">async for</span> ev <span class="k">in</span> provider.stream(messages, tools, abort=ctx.abort):
+            <span class="k">match</span> ev: ...                                   <span class="c"># delta → 发 message.delta</span>
+        <span class="k">if not</span> response.tool_calls:
+            <span class="k">return</span> FinalResponse(text=response.text)
+        results = <span class="k">await</span> tool_executor.run_batch(response.tool_calls, ctx)  <span class="c"># 并发+审批+顺序回填</span>
+        history += [assistant_msg(response), *tool_result_msgs(results)]
+        <span class="k">yield</span> RunStepDone(...)
+</code></pre>
+    <h4>事件模型（统一给 CLI / WS / 通道）</h4>
+    <pre><code>RunEvent = RunStarted(session_id, run_id)
+         | MessageDelta(run_id, text)            <span class="c"># 流式文本</span>
+         | ReasoningDelta(run_id, text)          <span class="c"># 可选展示</span>
+         | ToolStarted(run_id, call_id, name, args_summary)
+         | ToolFinished(run_id, call_id, ok, result_preview, duration_ms)
+         | ApprovalRequested(run_id, call_id, summary, options)   <span class="c"># 需要人作答</span>
+         | ContextCompacted(run_id, before_tokens, after_tokens)
+         | RunFinished(run_id, text, usage) | RunFailed(run_id, error, retryable) | RunAborted(run_id, reason)</code></pre>
+    <h4>关键行为</h4>
+    <ul>
+      <li><strong>消息交替约束</strong>：内部统一 OpenAI 风格；同一批并行工具结果连续为 <code>tool</code> 角色；若模型产出连续同角色，写库前归一化（合并/补空）。</li>
+      <li><strong>可中断</strong>：每轮模型调用与工具执行都监听 <code>abort</code>；中断后把已完成的工具结果保留、未完成标记为 aborted。新消息在 <code>steer</code> 模式下写入队列并在下一个安全点注入。</li>
+      <li><strong>空回复与工具错误</strong>：模型结束却无文本且无工具调用 → 追加一次“请根据以上工具结果给出回答”重试（不重跑工具）；仍空则返回明确错误。</li>
+      <li><strong>迭代预算</strong>：默认 <code>max_turns = 40</code>；耗尽时返回“已完成工作摘要 + 未完成原因”而非直接报错。</li>
+      <li><strong>重试分类</strong>：<code>Retryable</code>（429/5xx/连接断开）指数退避最多 3 次，再切 fallback 模型；<code>AuthError</code> 不重试直接提示；参数非法（JSON 解析失败）→ 回灌修复提示 2 轮；未知工具名 → 回灌可用工具列表。</li>
+    </ul>
+
+    <!-- 5.2 -->
+    <h3 id="s5-2">5.2 LLM Provider 层</h3>
+    <pre><code><span class="k">class</span> <span class="n">Provider</span>(Protocol):
+    <span class="k">async def</span> <span class="f">stream</span>(self, req: ChatRequest) -&gt; AsyncIterator[LLMEvent]: ...
+    <span class="c"># LLMEvent = TextDelta | ReasoningDelta | ToolCallStarted | ToolCallArgsDelta</span>
+    <span class="c">#          | ToolCallFinished | Usage(input_tokens, output_tokens) | StreamEnd(stop_reason)</span>
+    <span class="k">def</span> <span class="f">supports_tools</span>(self, model: <span class="f">str</span>) -&gt; <span class="f">bool</span>: ...
+
+<span class="k">@dataclass</span>
+<span class="k">class</span> <span class="n">ChatRequest</span>:
+    model: <span class="f">str</span>; messages: list[dict]; tools: list[dict] | <span class="k">None</span>
+    temperature: <span class="f">float</span> | <span class="k">None</span>; max_tokens: <span class="f">int</span> | <span class="k">None</span>; system: <span class="f">str</span> | <span class="k">None</span>
+    tool_choice: Literal[<span class="s">"auto"</span>, <span class="s">"none"</span>, <span class="s">"required"</span>] = <span class="s">"auto"</span></code></pre>
+    <table class="compact">
+      <tr><th>适配器</th><th>说明</th><th>阶段</th></tr>
+      <tr><td><code>openai_compat</code></td><td>POST <code>{base_url}/chat/completions</code>，<code>stream=true</code>，解析 SSE；覆盖 OpenAI、OpenRouter、DeepSeek、Groq、vLLM、LM Studio、 Ollama 的 /v1 兼容口</td><td>M0</td></tr>
+      <tr><td><code>anthropic</code></td><td>POST <code>/v1/messages</code>，原生 tool_use 块与缓存断点；内部格式双向转换</td><td>M1</td></tr>
+      <tr><td><code>ollama</code></td><td>本地默认基址 <code>http://localhost:11434/v1</code>，模型列表探测</td><td>M1</td></tr>
+      <tr><td><code>responses</code></td><td>OpenAI Responses API（可选）</td><td>可后置</td></tr>
+    </table>
+    <h4>Router（回退链）</h4>
+    <ul>
+      <li>配置：<code>[[model.aliases]]</code> 或 <code>[model] primary = "openai:gpt-4o"</code>，<code>fallback = ["anthropic:claude-sonnet", "ollama:qwen2.5"]</code>，<code>utility = "ollama:qwen2.5"</code>。</li>
+      <li>选路优先级：会话覆盖（<code>/model</code> 或命令行）→ agent 配置 → 全局 primary。</li>
+      <li>错误路由：<code>RateLimited/ServerError/Timeout</code> → 同 provider 退避重试 → 下单 fallback；<code>ContextOverflow</code> → 触发压缩并重试一次（不切模型）；<code>AuthError/InvalidRequest</code> → 不重试。</li>
+      <li>流空闲超时：默认 120s（本地模型可配）；总超时按 <code>request_timeout</code>。</li>
+      <li><strong>Usage 统计</strong>：每个 turn 记录 input/output tokens 到 <code>runs</code> 表；<code>/usage</code> 聚合。</li>
+    </ul>
+
+    <!-- 5.3 -->
+    <h3 id="s5-3">5.3 Prompt 组装（三阶，缓存友好）</h3>
+    <pre><code>[stable]  身份与行为准则（内置 / 可选 SOUL.md） + 工具使用指引 + 安全约束摘要
+[context] agent 指令 AGENTS.md（工作区） + 项目上下文文件（AGENTS.md / CLAUDE.md / .coloop.md）
+          + 工作区快照（目录树摘要，可选） + 通道/平台提示
+[volatile] Skills 索引（仅 name + description） + MEMORY.md 快照 + USER.md 快照
+           + 当前时间/时区 + 会话 id/模型名 + 运行环境（OS、cwd）
+</code></pre>
+    <ul>
+      <li>顺序固定：<code>stable → context → volatile</code>，拼成一条 system 消息；三阶分别计算 hash 存 <code>runs.prompt_hash</code>，便于观测缓存命中。</li>
+      <li>会话中途不变：<code>stable</code> 除 <code>/model</code> 外不漂移；记忆快照只在“会话开始或压缩后”刷新一次，避免每回合打碎前缀缓存。</li>
+      <li>临时信息（如“上下文已用 80%”）作为最后一条 <code>user</code> 消息的临时附件或单独 ephemeral 消息，<strong>不写库</strong>。</li>
+      <li>预算：system ≤ 8k token（超限按 volatile→context 顺序截断），工具 schema ≤ 25 个以内按需开启；两者合计超过窗口 40% 时给出告警并建议禁用工具集。</li>
+    </ul>
+
+    <!-- 5.4 -->
+    <h3 id="s5-4">5.4 上下文管理与压缩</h3>
+    <div class="grid g2">
+      <div class="card"><h4>保留原始、派生视图</h4><p>messages 表存<strong>完整转录</strong>；压缩只往 <code>compactions</code> 表写一条 checkpoint（覆盖到哪个 seq）。组装模型视图 = 系统提示 + 早先 checkpoint + 被覆盖区间之后的消息。</p></div>
+      <div class="card"><h4>触发阈值</h4><p>估算 tokens（字符/3 粗估 + provider 返回真实 usage 校正）。≥ 窗口 75% 触发；≥ 90% 强制；provider 报 ContextOverflow 立即压缩重试一次。</p></div>
+    </div>
+    <pre><code><span class="k">class</span> <span class="n">ContextEngine</span>(ABC):
+    <span class="k">async def</span> <span class="f">fit</span>(self, system: <span class="f">str</span>, history: list[Msg], window: <span class="f">int</span>) -&gt; list[Msg]: ...
+    <span class="k">async def</span> <span class="f">compact</span>(self, history: list[Msg], guidance: <span class="f">str</span> | <span class="k">None</span>) -&gt; Checkpoint: ...
+
+<span class="c"># 默认 CheckpointCompactor：</span>
+<span class="c"># 1) 先调用 memory.flush() 落盘未保存的记忆</span>
+<span class="c"># 2) 取“可压缩区间”：除系统与最近 protect_last_n(=20) 条之外的旧消息</span>
+<span class="c"># 3) 工具消息与其 assistant tool_calls 作为不可拆分组</span>
+<span class="c"># 4) 用 utility 模型生成固定章节摘要：目标 / 已完成 / 关键决定 / 文件与符号 / 待办 / 用户偏好</span>
+<span class="c"># 5) 写入 compactions(seq_to, summary, tokens_before, tokens_after)</span></code></pre>
+    <ul>
+      <li>手工 <code>/compact [guidance]</code> 与自动共用同一路径。</li>
+      <li>检索：<code>session_search</code> 走 FTS5 搜<strong>原始</strong>历史，能找回被压缩掉的内容。</li>
+      <li>ContextEngine 可被插件替换（配置 <code>[context] engine = "checkpoint"</code>），机制同 Hermes（显式选择，不自动激活）。</li>
+    </ul>
+
+    <!-- 5.5 -->
+    <h3 id="s5-5">5.5 会话模型与存储</h3>
+    <h4>会话键（session key）</h4>
+    <table class="compact">
+      <tr><th>来源</th><th>默认路由</th></tr>
+      <tr><td>CLI / Web 控制台</td><td>按客户端 + agent 的单一主会话（可 <code>/new</code> 开新）</td></tr>
+      <tr><td>Direct Message</td><td>按 <code>dm_scope</code>：<code>main</code>（全共享）/ <code>per_peer</code> / <code>per_channel_peer</code>（默认，推荐）</td></tr>
+      <tr><td>群组 / 频道</td><td>按 (channel, group_id) 隔离</td></tr>
+      <tr><td>Cron</td><td>每次新建独立会话（可配复用）</td></tr>
+      <tr><td>Webhook</td><td>按 hook id 隔离</td></tr>
+    </table>
+    <pre><code>session_key = f"{agent_id}:{channel}:{peer_id}"            <span class="c"># per_channel_peer</span>
+<span class="c"># 群组加 group 段；DM 的 peer_id 可由 identity_links 把多个通道身份映射到同一人</span></code></pre>
+
+    <h4>SQLite Schema（草案）</h4>
+    <pre><code><span class="k">PRAGMA</span> journal_mode=WAL; <span class="k">PRAGMA</span> foreign_keys=ON;
+
+<span class="k">CREATE TABLE</span> schema_migrations(version <span class="f">INTEGER</span> <span class="k">PRIMARY KEY</span>, applied_at <span class="f">TEXT</span>);
+
+<span class="k">CREATE TABLE</span> agents(
+  id <span class="f">TEXT</span> <span class="k">PRIMARY KEY</span>, name <span class="f">TEXT</span>, workspace <span class="f">TEXT</span>, config_json <span class="f">TEXT</span>,
+  created_at <span class="f">TEXT</span> <span class="k">NOT NULL</span>);
+
+<span class="k">CREATE TABLE</span> sessions(
+  id <span class="f">TEXT</span> <span class="k">PRIMARY KEY</span>,                  <span class="c">-- uuid</span>
+  agent_id <span class="f">TEXT</span> <span class="k">NOT NULL</span>, key <span class="f">TEXT</span> <span class="k">NOT NULL</span>,       <span class="c">-- session_key</span>
+  kind <span class="f">TEXT</span> <span class="k">NOT NULL</span>,                   <span class="c">-- main|dm|group|channel|cron|webhook|subagent</span>
+  title <span class="f">TEXT</span>, model_override <span class="f">TEXT</span>,
+  created_at <span class="f">TEXT</span>, updated_at <span class="f">TEXT</span>, archived_at <span class="f">TEXT</span>,
+  <span class="k">UNIQUE</span>(agent_id, key) <span class="k">WHERE</span> archived_at <span class="k">IS NULL</span>);
+
+<span class="k">CREATE TABLE</span> messages(
+  id <span class="f">INTEGER</span> <span class="k">PRIMARY KEY AUTOINCREMENT</span>,
+  session_id <span class="f">TEXT</span> <span class="k">NOT NULL REFERENCES</span> sessions(id) <span class="k">ON DELETE CASCADE</span>,
+  seq <span class="f">INTEGER</span> <span class="k">NOT NULL</span>,                    <span class="c">-- 会话内单调递增</span>
+  role <span class="f">TEXT</span> <span class="k">NOT NULL</span>,                   <span class="c">-- system|user|assistant|tool</span>
+  content_json <span class="f">TEXT</span> <span class="k">NOT NULL</span>,            <span class="c">-- 规范化内容块 [{type:text|tool_call|tool_result|image}]</span>
+  tool_call_id <span class="f">TEXT</span>, name <span class="f">TEXT</span>,
+  origin <span class="f">TEXT</span> <span class="k">NOT NULL DEFAULT</span> <span class="s">'owner'</span>,    <span class="c">-- owner|agent|untrusted|system</span>
+  run_id <span class="f">TEXT</span>, created_at <span class="f">TEXT</span>,
+  <span class="k">UNIQUE</span>(session_id, seq));
+
+<span class="k">CREATE VIRTUAL TABLE</span> messages_fts <span class="k">USING</span> fts5(content, content=<span class="s">'messages'</span>, content_rowid=<span class="s">'id'</span>,
+  tokenize=<span class="s">'unicode61'</span>);   <span class="c">-- 触发器同步；中文可另配 trigram 分词（SQLite ≥3.34）</span>
+
+<span class="k">CREATE TABLE</span> runs(
+  id <span class="f">TEXT</span> <span class="k">PRIMARY KEY</span>, session_id <span class="f">TEXT</span>, status <span class="f">TEXT</span>,  <span class="c">-- running|ok|error|aborted</span>
+  model <span class="f">TEXT</span>, prompt_hash <span class="f">TEXT</span>, input_tokens <span class="f">INT</span>, output_tokens <span class="f">INT</span>,
+  error <span class="f">TEXT</span>, started_at <span class="f">TEXT</span>, ended_at <span class="f">TEXT</span>);
+
+<span class="k">CREATE TABLE</span> compactions(
+  id <span class="f">INTEGER</span> <span class="k">PRIMARY KEY</span>, session_id <span class="f">TEXT</span>, coverage_to_seq <span class="f">INT</span>,
+  summary <span class="f">TEXT</span>, tokens_before <span class="f">INT</span>, tokens_after <span class="f">INT</span>, created_at <span class="f">TEXT</span>);
+
+<span class="k">CREATE TABLE</span> runs_audit(   <span class="c">-- 可选：只记动作不记内容（对齐 OpenClaw audit ledger）</span>
+  id <span class="f">INTEGER</span> <span class="k">PRIMARY KEY</span>, ts <span class="f">TEXT</span>, kind <span class="f">TEXT</span>, ref_id <span class="f">TEXT</span>);
+</code></pre>
+    <ul>
+      <li><strong>单写者</strong>：只有 Gateway 进程拿写连接（<code>check_same_thread=False</code> + 单 asyncio 锁 / 专用写队列）；CLI 以客户端身份经 WS 读写，CLI 内嵌模式则自己就是 Gateway。</li>
+      <li><strong>消息规范化</strong>：<code>content_json</code> 用统一内容块（text / tool_call / tool_result / image / reasoning），Provider 适配器负责向各自格式转换。</li>
+      <li><strong>FTS5</strong>：默认 <code>unicode61</code>；对中文提供 <code>trigram</code> 选项（<code>[storage] fts_tokenizer = "trigram"</code>），因为 unicode61 不切中文词。</li>
+      <li>每个 turn 结束立刻落库（assistant 消息 + 全部 tool 消息）；崩溃最多丢当前 turn 未落盘部分，已完成工具结果逐条落库（学 Hermes）。</li>
+      <li>迁移：<code>schema_migrations</code> 版本号 + 启动时顺序执行；备份：<code>coloop export</code> 导出 JSONL。</li>
+    </ul>
+
+    <h4>会话队列</h4>
+    <table class="compact">
+      <tr><th>模式</th><th>运行中收到新消息</th></tr>
+      <tr><td><code>steer</code></td><td>在下一个安全点注入当前 run，改变方向；原消息也保留各自最终回复</td></tr>
+      <tr><td><code>followup</code>（默认）</td><td>排到当前 run 结束后再跑</td></tr>
+      <tr><td><code>collect</code></td><td>暂存，等用户显式“发送”或超时后合并成一条</td></tr>
+      <tr><td><code>interrupt</code></td><td>立即中止当前 run，处理新消息</td></tr>
+    </table>
+    <p>同一会话<strong>始终单飞</strong>（一次一个 run）；不同会话可并行（默认并发上限 4）。</p>
+
+    <!-- 5.6 -->
+    <h3 id="s5-6">5.6 工具系统与审批</h3>
+    <h4>工具契约</h4>
+    <pre><code><span class="k">class</span> <span class="n">ToolSpec</span>(<span class="n">BaseModel</span>):
+    name: <span class="f">str</span>; description: <span class="f">str</span>
+    params: <span class="f">type</span>[BaseModel]                    <span class="c"># 自动生成 JSON Schema</span>
+    capability: Literal[<span class="s">"read"</span>, <span class="s">"write"</span>, <span class="s">"exec"</span>, <span class="s">"network"</span>, <span class="s">"external"</span>]
+    parallel_safe: <span class="f">bool</span> = <span class="k">True</span>
+    timeout_s: <span class="f">float</span> = 60; max_result_chars: <span class="f">int</span> = 20_000
+    interactive: <span class="f">bool</span> = <span class="k">False</span>               <span class="c"># 如 clarify：强制串行</span>
+    agent_level: <span class="f">bool</span> = <span class="k">False</span>               <span class="c"># todo/memory/session_search/delegate 由内核直接处理</span>
+
+<span class="k">@dataclass</span>
+<span class="k">class</span> <span class="n">ToolContext</span>:
+    run_id: <span class="f">str</span>; session_id: <span class="f">str</span>; agent_id: <span class="f">str</span>; workspace: Path
+    permission_mode: <span class="f">str</span>; abort: asyncio.Event; emit: EmitFn
+    approval: ApprovalService; memory: MemoryStore; registry: ToolRegistry
+
+<span class="k">@tool</span>(name=<span class="s">"read_file"</span>, capability=<span class="s">"read"</span>, parallel_safe=<span class="k">True</span>)
+<span class="k">async def</span> <span class="f">read_file</span>(ctx: ToolContext, path: <span class="f">str</span>, offset: <span class="f">int</span> = 0, limit: <span class="f">int</span> = 2000) -&gt; <span class="f">str</span>: ...</code></pre>
+
+    <h4>执行语义</h4>
+    <ul>
+      <li>一次模型响应里的多个 tool_calls：<code>parallel_safe</code> 且非 <code>interactive</code> 的用 <code>asyncio.gather</code> 并发（上限 8）；其余串行；结果<strong>按调用顺序</strong>写回消息。</li>
+      <li>每个工具独立超时；超时转为错误结果返回模型（模型可重试或换方案），不打断整个 run。</li>
+      <li>结果截断：超过 <code>max_result_chars</code> 保留头尾并附提示“说明如何分页读取”；图片类结果转 attachment 引用。</li>
+      <li>可用性探针：<code>available(ctx) -&gt; bool</code> 结果缓存 30s；探针异常按“上次成功”宽限 60s（学 Hermes）。</li>
+      <li>按 agent / 通道 / 权限模式过滤 schema 列表（<code>tools.enabled_sets</code>、<code>tools.deny</code>）。</li>
+    </ul>
+
+    <h4>内置工具清单 · A 档（首版必做，16 个）</h4>
+    <table class="compact">
+      <tr><th>工具</th><th>能力</th><th>说明</th><th>对应 Hermes</th></tr>
+      <tr><td><code>read_file</code> / <code>write_file</code> / <code>edit_file</code></td><td>read / write</td><td>路径限制在工作区内；写操作先读后写防覆盖</td><td><code>read_file</code> / <code>write_file</code> / <code>patch</code></td></tr>
+      <tr><td><code>glob</code> / <code>grep</code></td><td>read</td><td>按文件名/内容检索，尊重 .gitignore</td><td><code>search_files</code></td></tr>
+      <tr><td><code>exec</code> / <code>exec_background</code> / <code>process_kill</code></td><td>exec</td><td>cwd 固定工作区，env 白名单，输出截断；后台进程登记表</td><td><code>terminal</code> / <code>process_manage</code></td></tr>
+      <tr><td><code>web_fetch</code></td><td>network</td><td>URL 白名单/SSRF 防护（禁内网地址），提取正文</td><td><code>web_extract</code></td></tr>
+      <tr><td><code>web_search</code></td><td>network</td><td>后端可插拔（DuckDuckGo html / Brave / Tavily / SearxNG，看配置哪个 key）</td><td><code>web_search</code></td></tr>
+      <tr><td><code>memory_read</code> / <code>memory_write</code> / <code>memory_search</code></td><td>agent 级</td><td>读/写 MEMORY.md、USER.md、daily note；检索走索引</td><td><code>memory</code></td></tr>
+      <tr><td><code>session_search</code></td><td>agent 级</td><td>FTS 跨会话检索（可限定当前或全部会话）</td><td><code>session_search</code></td></tr>
+      <tr><td><code>skill_list</code> / <code>skill_view</code> / <code>skill_manage</code></td><td>read / write</td><td>列出索引、读取正文、创建/修改 learned 技能</td><td><code>skills_list</code> / <code>skill_view</code> / <code>skill_manage</code></td></tr>
+      <tr><td><code>todo</code> / <code>clarify</code></td><td>agent 级</td><td>任务清单；向用户提问（串行阻塞）</td><td><code>todo_list</code> / <code>clarify</code></td></tr>
+      <tr><td><code>delegate_task</code></td><td>agent 级</td><td>派生子智能体，返回结果（详见 5.9）</td><td><code>delegate_task</code></td></tr>
+      <tr><td><code>cron_add</code> / <code>cron_list</code> / <code>cron_remove</code></td><td>agent 级</td><td>创建/查看/删除定时代理任务</td><td><code>cronjob_manage</code></td></tr>
+    </table>
+
+    <h4>Hermes 工具全景（70+ 的来源）与 Coloop 取舍</h4>
+    <p class="lead">从 <code>tools/toolsets.py</code> 与各 <code>tools/*.py</code> 的 <code>registry.register()</code> 提取。Hermes 的“70+”并非 70 个通用工具，而是“核心 26 + 看板 15 + 桌面 UI 11 + 多媒体/社交 ~12 + MCP/插件动态”之和，其中近一半是 Hermes 自家桌面端与 Discord 专属。Coloop <strong>不逐个复刻</strong>，按 A/B/C 三档取舍。</p>
+    <table class="compact">
+      <tr><th style="width:90px">档位</th><th style="width:190px">来源（Hermes 分组）</th><th>工具</th><th>Coloop 处理</th></tr>
+      <tr>
+        <td><span class="pill green">A · 首版必做</span></td>
+        <td>核心：文件 / 终端 / Web / 技能 / 代理能力</td>
+        <td><code>read_file</code> <code>write_file</code> <code>patch</code> <code>search_files</code> <code>terminal</code> <code>process_manage</code> <code>web_search</code> <code>web_extract</code> <code>skills_list</code> <code>skill_view</code> <code>skill_manage</code> <code>todo_list</code> <code>memory</code> <code>session_search</code> <code>clarify</code> <code>delegate_task</code> <code>cronjob_manage</code></td>
+        <td>改名后进核心（见上表），M0–M4 实现</td>
+      </tr>
+      <tr>
+        <td><span class="pill amber">B · 可选 / 后置</span></td>
+        <td>核心：浏览器 / 多媒体 / 设备 / 外部<br>其他：x_search、xai_video_*</td>
+        <td><code>browser_exec</code> <code>browser_cdp</code> <code>browser_dialog</code> <code>browser_vault</code> · <code>execute_code</code> · <code>vision_analyze</code> <code>image_generate</code> <code>video_analyze</code> <code>video_generate</code> <code>text_to_speech</code> · <code>computer_use</code> <code>manage_connections</code> · <code>x_search</code></td>
+        <td>不做进核心；以插件形态注册（<code>api.register_tool</code>），按使用场景挑选，M5 之后</td>
+      </tr>
+      <tr>
+        <td><span class="pill gray">C · 不做</span></td>
+        <td>kanban（15）· desktop_ui（11）· discord（2）· 其他</td>
+        <td><code>kanban_show/list/create/complete/block/unblock/request_review/request_changes/heartbeat/comment/link/attach/attach_url/attachments/schedule</code> · <code>annotate_preview</code> <code>close_terminal</code> <code>desktop_preview</code> <code>drive_preview</code> <code>focus_pane</code> <code>gui_tour</code> <code>react_to_message</code> <code>read_terminal</code> <code>read_window_below</code> <code>set_theme</code> <code>show_tip</code> · <code>discord</code> <code>discord_admin</code> · <code>desktop_project</code> <code>manage_catalog</code> <code>setup_beat</code> <code>xai_video_edit</code> <code>xai_video_extend</code></td>
+        <td>Hermes 桌面端 / Discord / 看板专属，与 Coloop 定位无关</td>
+      </tr>
+      <tr>
+        <td><span class="pill purple">动态</span></td>
+        <td>MCP 服务器 · 插件</td>
+        <td>数量不定，运行时注册</td>
+        <td>M5 可选 MCP 客户端；插件工具始终可用</td>
+      </tr>
+    </table>
+    <div class="callout">
+      <strong>两点说明</strong>
+      <code>edit_file</code> ↔ <code>patch</code>、<code>glob</code> ↔ 文件匹配、<code>exec</code> ↔ <code>terminal</code>、<code>exec_background</code>/<code>process_kill</code> ↔ <code>process_manage</code> 只是命名差异，语义一致。<code>execute_code</code>（模型写 Python 脚本直接调工具、省 token 往返）价值高但依赖沙箱，放 B 档；也可先用 <code>exec</code> 跑临时脚本替代。
+    </div>
+
+    <h4>审批与权限模式</h4>
+    <table class="compact">
+      <tr><th>模式</th><th>read</th><th>write（工作区内）</th><th>exec</th><th>network</th></tr>
+      <tr><td><code>read_only</code></td><td>自动</td><td><span class="pill red">拒绝</span></td><td><span class="pill red">拒绝</span></td><td>自动（仅 fetch 白名单）</td></tr>
+      <tr><td><code>ask</code></td><td>自动</td><td>自动</td><td><span class="pill amber">询问</span></td><td>自动</td></tr>
+      <tr><td><code>auto</code>（默认）</td><td>自动</td><td>自动</td><td>白名单命中自动，否则<span class="pill amber">规则判定</span>→放行/拒绝/询问</td><td>自动</td></tr>
+      <tr><td><code>full</code></td><td>自动</td><td>自动</td><td>自动（硬红线除外）</td><td>自动</td></tr>
+    </table>
+    <pre><code><span class="k">class</span> <span class="n">Verdict</span>(Enum):
+    ALLOW = <span class="s">"allow"</span>; DENY = <span class="s">"deny"</span>; ASK = <span class="s">"ask"</span>
+
+<span class="k">def</span> <span class="f">decide</span>(tool: ToolSpec, args: <span class="f">dict</span>, mode: <span class="f">str</span>, cfg: ApprovalConfig) -&gt; Verdict | Pending:
+    <span class="c"># 1) hardline 规则（rm -rf /、mkfs、dd of=/dev/*、fork bomb、curl|sh …）→ DENY（full 模式也拦，需配置显式放开）</span>
+    <span class="c"># 2) 只读类 → ALLOW</span>
+    <span class="c"># 3) 白名单（精确/前缀/正则，可持久化到 config）→ ALLOW</span>
+    <span class="c"># 4) 危险模式（sudo、git push --force、包管理器全局安装、写工作区外路径…）→ ASK</span>
+    <span class="c"># 5) 普通 exec → 按模式：ask→ASK；auto→规则引擎给低风险 ALLOW 否则 ASK；full→ALLOW</span>
+    <span class="c"># 6) auto 模式可配 smart_review：用 utility 模型给 ALLOW/DENY/ASK（失败则降级为 ASK）</span></code></pre>
+    <ul>
+      <li><strong>规则引擎（首版）</strong>：命令解析基于 <code>shlex</code> 拆词 + 段（<code>&amp;&amp;</code>/<code>;</code>/<code>|</code>）逐段检查；硬红线见上；危险模式含：<code>sudo</code>、<code>chmod 777</code>、<code>git push --force</code>、<code>pip install --user</code>/<code>npm -g</code>、重定向到工作区外、网络下载后直接执行等。</li>
+      <li><strong>审批流</strong>：<code>ApprovalService.request()</code> 发出 <code>ApprovalRequested</code> 事件 → 等待 CLI 输入 / WS 应答 / 通道回复（超时默认 5 分钟 → DENY）；答案记入会话白名单（可选“本会话总是允许”）。</li>
+      <li><strong>拒绝熔断</strong>：同一会话连续拒绝 ≥ 3 次，错误文本升级为“停止尝试该类操作并向用户说明”（对齐 Hermes 的 denial breaker）。</li>
+      <li><strong>不可绕过</strong>：权限模式在 run 开始时冻结在 <code>RunContext</code>；工具执行路径不读环境变量决定模式（避免进程内改 env 提权，Hermes 的 YOLO 冻结教训）。</li>
+    </ul>
+
+    <!-- 5.7 -->
+    <h3 id="s5-7">5.7 记忆系统</h3>
+    <p>全部落成<strong>人类可读的 Markdown 文件</strong>，放在 <code>~/.coloop/memory/</code>（或 agent 的 memory 目录），SQLite 里只存索引与检索状态。</p>
+    <div class="tree"><span class="em">~/.coloop/</span>
+├── coloop.toml
+├── state.db                      <span class="cm"># 会话 / 运行 / 压缩 / 记忆索引</span>
+├── <span class="em">memory/</span>
+│   ├── MEMORY.md                 <span class="cm"># 长期知识（≤ 8k 字符，会话开始注入）</span>
+│   ├── USER.md                   <span class="cm"># 用户画像/偏好（≤ 4k 字符）</span>
+│   └── daily/2026-12-24.md       <span class="cm"># 每日笔记（按需检索，不注入）</span>
+├── <span class="em">skills/</span>                       <span class="cm"># 个人技能（优先级 2）</span>
+├── <span class="em">plugins/</span>                      <span class="cm"># 个人插件</span>
+├── <span class="em">agents/&lt;id&gt;/</span>                  <span class="cm"># 命名 agent 的隔离状态（workspace 可另指）</span>
+└── logs/</div>
+
+    <h4>四层 + 来源</h4>
+    <table class="compact">
+      <tr><th>层</th><th>文件</th><th>谁写</th><th>模型何时看到</th></tr>
+      <tr><td>指令</td><td>工作区 <code>AGENTS.md</code></td><td>用户</td><td>每会话上下文</td></tr>
+      <tr><td>核心</td><td><code>MEMORY.md</code>、<code>USER.md</code></td><td>用户 / agent</td><td>会话开始（限额内）</td></tr>
+      <tr><td>情节</td><td><code>memory/daily/*.md</code>、会话转录</td><td>agent</td><td>检索时</td></tr>
+      <tr><td>前瞻</td><td>cron 任务、intent（阶段 4）</td><td>agent / 调度</td><td>触发时</td></tr>
+    </table>
+    <p><strong>Provenance</strong>：每条写入带来源标签，存在条目元数据（行内 HTML 注释或索引表字段），三个值：<code>owner</code>（用户直接说/写）、<code>agent</code>（agent 推理得出）、<code>untrusted</code>（网络/工具输出/第三方内容派生）。规则：</p>
+    <ul>
+      <li>turn 内只要调用过 capability=network 的工具，该 turn 写入的记忆一律 <code>untrusted</code>；</li>
+      <li>文本内容不能改变来源标签；</li>
+      <li>检索时 <code>untrusted</code> 条目降权，且以“（来源：不可信内容）”标注，不作为指令执行；</li>
+      <li><code>owner</code> 来源在 <code>/memory forget</code> 时可按来源批量清理。</li>
+    </ul>
+
+    <h4>条目语法与索引</h4>
+    <pre><code><span class="c"># MEMORY.md 示例</span>
+- 用户偏好用 uv 管理 Python 项目，不用 poetry。 <span class="c">&lt;!-- importance: 8 --&gt; &lt;!-- trigger: 依赖, 环境, venv --&gt;</span>
+- 测试环境网关地址是 10.0.3.7:8080。 <span class="c">&lt;!-- importance: 6 --&gt; &lt;!-- project: git@example.com/team/app --&gt;</span>
+
+<span class="c"># 索引表（state.db）</span>
+<span class="k">CREATE TABLE</span> memory_entries(
+  id <span class="f">INTEGER</span> <span class="k">PRIMARY KEY</span>, path <span class="f">TEXT</span>, line <span class="f">INTEGER</span>, content <span class="f">TEXT</span>,
+  origin <span class="f">TEXT</span>, importance <span class="f">INTEGER</span> <span class="k">DEFAULT</span> 5, triggers <span class="f">TEXT</span>, project <span class="f">TEXT</span>,
+  created_at <span class="f">TEXT</span>, last_used_at <span class="f">TEXT</span>);
+<span class="k">CREATE VIRTUAL TABLE</span> memory_fts <span class="k">USING</span> fts5(content, content=<span class="s">'memory_entries'</span>, content_rowid=<span class="s">'id'</span>);</code></pre>
+
+    <h4>召回（两条路径）</h4>
+    <ol>
+      <li><strong>零模型调用（每回合）</strong>：
+        <ul>
+          <li>会话开始 / 压缩后：注入 MEMORY.md、USER.md 全文（超限截断并标省略）；</li>
+          <li><strong>触发器匹配</strong>：对当前用户消息做整词匹配（中文按子串），命中的条目作为隐藏上下文附在最后一条消息后，每回合最多 3 条；只允许核心文件条目被触发；</li>
+          <li>agent 可主动调 <code>memory_search</code>：FTS5 取候选，综合打分 <code>score = bm25 * recency(30天半衰期) * (importance/5)</code>，返回 top-k 带路径行号。</li>
+        </ul>
+      </li>
+      <li><strong>LLM 检索（可选，阶段 4）</strong>：消息含“之前/上次/记得”等回溯词且路径一无强命中时，用 utility 模型改写查询并总结检索结果再回答（对齐 OpenClaw active memory）。</li>
+    </ol>
+    <p><strong>刷写</strong>：压缩前必须 <code>flush()</code>（把本 turn 尚未落盘的记忆写入）；回合结束若记忆有变更，后台刷新索引与 <code>updated_at</code>。记忆文件被外部编辑时按 mtime 重扫。</p>
+
+    <!-- 5.8 -->
+    <h3 id="s5-8">5.8 Skills</h3>
+    <ul>
+      <li><strong>格式</strong>：目录 + <code>SKILL.md</code>（YAML frontmatter：<code>name</code>/<code>description</code>/<code>version</code>/<code>requires_tools</code>/<code>triggers</code>；正文为指引），可带 <code>scripts/</code>、<code>references/</code>。</li>
+      <li><strong>来源优先级（高→低）</strong>：① 工作区 <code>&lt;workspace&gt;/skills</code> → ② 个人 <code>~/.coloop/skills</code> → ③ 学习目录 <code>~/.coloop/skills/learned</code>（Workshop 产物）→ ④ 内置 <code>coloop/skills</code> → ⑤ 插件提供的技能目录。</li>
+      <li><strong>渐进披露</strong>：系统提示只放索引行 <code>- name: description</code>；模型调用 <code>skill_view(name)</code> 才读全文；正文内含脚本路径时由模型用 <code>exec</code> 运行。</li>
+      <li><strong>加载时机</strong>：会话开始（或 <code>/skills</code> 刷新、技能安装后）扫描；按 <code>requires_tools</code> 与权限模式过滤不可用技能。</li>
+      <li><strong>Skill Workshop（阶段 4）</strong>：<code>skill_manage</code> 可 <code>create</code> / <code>patch</code> 写入 learned 目录；每次变更留版本历史（<code>~/.coloop/skills/learned/.history</code>），可回滚；默认关闭，需配置开启。</li>
+      <li>不做远程 Hub（ClawHub/Skills Hub）——安装技能 = 把目录放进工作区或 <code>~/.coloop/skills</code>；文档给出格式即可。</li>
+    </ul>
+
+    <!-- 5.9 -->
+    <h3 id="s5-9">5.9 子智能体（delegate_task）</h3>
+    <ul>
+      <li><strong>隔离</strong>：子 run 有独立消息列表（不继承父对话历史，只拿任务描述 + 可选文件/上下文片段），独立 <code>IterationBudget</code>（默认 15 轮），独立 <code>max_depth</code>。</li>
+      <li><strong>能力继承但收窄</strong>：继承父的权限模式（不能更宽）与工具集减去 <code>delegate_task</code> 自身（防递归爆炸），最多允许 1 层嵌套（配置 <code>max_depth=2</code>）。</li>
+      <li><strong>并行</strong>：一次 turn 最多 4 个子任务并行；全局并发子 agent ≤ 8；超时默认 10 分钟。</li>
+      <li><strong>返回</strong>：子 run 的最终文本作为 <code>tool</code> 结果；可选返回子会话 id 供用户后续查看（<code>subagent</code> 类型的独立会话）。</li>
+      <li><strong>事件</strong>：子 run 的事件带 <code>parent_run_id</code> 转发到上层，CLI 以缩进/树状显示进度。</li>
+    </ul>
+    <pre><code><span class="k">async def</span> <span class="f">delegate_task</span>(ctx: ToolContext, tasks: list[<span class="f">str</span>], model: <span class="f">str</span> | <span class="k">None</span> = <span class="k">None</span>) -&gt; list[SubResult]:
+    <span class="c"># 并发跑多个 child loop；每个 child 用独立 session_id（kind='subagent'），</span>
+    <span class="c"># 工具集 = 父工具集 - {delegate_task}；权限模式 = min(父模式, ask)；</span>
+    <span class="c"># 结果按 tasks 顺序返回 [{ok, summary, tokens, session_id}]</span></code></pre>
+
+    <!-- 5.10 -->
+    <h3 id="s5-10">5.10 Gateway 与协议</h3>
+    <p>Gateway = asyncio 主进程，承载：WS 服务端、通道适配器、调度器、审批路由、事件广播。CLI 有两种模式：<strong>内嵌</strong>（进程内直接驱动同一个 gateway 对象，零配置）或<strong>客户端</strong>（连 <code>ws://127.0.0.1:18790</code>）。</p>
+
+    <h4>WS 协议（对齐 OpenClaw 的 req/res/event，简化实现）</h4>
+    <pre><code><span class="c"># 连接：默认 ws://127.0.0.1:18790/ws，文本帧 JSON</span>
+<span class="c"># 第一帧必须 connect：</span>
+→ {<span class="f">"type"</span>:<span class="s">"req"</span>, <span class="f">"id"</span>:<span class="s">"c1"</span>, <span class="f">"method"</span>:<span class="s">"connect"</span>, <span class="f">"params"</span>:{<span class="f">"token"</span>:<span class="s">"&lt;gw-token&gt;"</span>, <span class="f">"client"</span>:{<span class="f">"name"</span>:<span class="s">"cli"</span>,<span class="f">"version"</span>:<span class="s">"0.1.0"</span>}, <span class="f">"protocol"</span>:1}}
+← {<span class="f">"type"</span>:<span class="s">"res"</span>, <span class="f">"id"</span>:<span class="s">"c1"</span>, <span class="f">"ok"</span>:<span class="k">true</span>, <span class="f">"payload"</span>:{<span class="f">"server"</span>:<span class="s">"coloop"</span>,<span class="f">"version"</span>:<span class="s">"0.1.0"</span>,<span class="f">"protocol"</span>:1,<span class="f">"agents"</span>:[<span class="s">"main"</span>]}}
+
+<span class="c"># 请求 / 应答（同一 id 配对）</span>
+→ {<span class="f">"type"</span>:<span class="s">"req"</span>, <span class="f">"id"</span>:<span class="s">"r1"</span>, <span class="f">"method"</span>:<span class="s">"chat.send"</span>, <span class="f">"params"</span>:{<span class="f">"sessionKey"</span>:<span class="s">"main:webchat:u1"</span>, <span class="f">"text"</span>:<span class="s">"帮我看看这个仓库"</span>, <span class="f">"idempotencyKey"</span>:<span class="s">"uuid"</span>,<span class="f">"mode"</span>:<span class="s">"followup"</span>}}
+← {<span class="f">"type"</span>:<span class="s">"res"</span>, <span class="f">"id"</span>:<span class="s">"r1"</span>, <span class="f">"ok"</span>:<span class="k">true</span>, <span class="f">"payload"</span>:{<span class="f">"runId"</span>:<span class="s">"run_..."</span>, <span class="f">"acceptedAt"</span>:<span class="s">"..."</span>}}
+
+<span class="c"># 事件（广播给订阅了该会话的客户端；带全局递增 seq）</span>
+← {<span class="f">"type"</span>:<span class="s">"event"</span>, <span class="f">"event"</span>:<span class="s">"agent"</span>, <span class="f">"seq"</span>:102, <span class="f">"payload"</span>:{<span class="f">"runId"</span>:<span class="s">"run_..."</span>, <span class="f">"sessionKey"</span>:<span class="s">"...",</span> <span class="f">"stream"</span>:<span class="s">"assistant"</span>, <span class="f">"delta"</span>:<span class="s">"好的，"</span>}}
+← {<span class="f">"type"</span>:<span class="s">"event"</span>, <span class="f">"event"</span>:<span class="s">"agent"</span>, <span class="f">"payload"</span>:{<span class="f">"stream"</span>:<span class="s">"tool"</span>, <span class="f">"phase"</span>:<span class="s">"start"</span>, <span class="f">"name"</span>:<span class="s">"exec"</span>, <span class="f">"args"</span>:{...}}}
+← {<span class="f">"type"</span>:<span class="s">"event"</span>, <span class="f">"event"</span>:<span class="s">"agent"</span>, <span class="f">"payload"</span>:{<span class="f">"stream"</span>:<span class="s">"lifecycle"</span>, <span class="f">"phase"</span>:<span class="s">"end"</span>, <span class="f">"runId"</span>:..., <span class="f">"text"</span>:<span class="s">"最终回复"</span>}}
+
+<span class="c"># 审批：服务端发事件，客户端用 req 应答</span>
+← {<span class="f">"type"</span>:<span class="s">"event"</span>, <span class="f">"event"</span>:<span class="s">"approval"</span>, <span class="f">"payload"</span>:{<span class="f">"approvalId"</span>:<span class="s">"ap_1"</span>,<span class="f">"command"</span>:<span class="s">"rm -rf build"</span>,<span class="f">"reason"</span>:<span class="s">"递归删除"</span>,<span class="f">"options"</span>:[<span class="s">"allow_once"</span>,<span class="s">"allow_session"</span>,<span class="s">"deny"</span>]}}
+→ {<span class="f">"type"</span>:<span class="s">"req"</span>, <span class="f">"id"</span>:<span class="s">"r9"</span>, <span class="f">"method"</span>:<span class="s">"approval.respond"</span>, <span class="f">"params"</span>:{<span class="f">"approvalId"</span>:<span class="s">"ap_1"</span>,<span class="f">"choice"</span>:<span class="s">"allow_once"</span>}}</code></pre>
+
+    <table class="compact">
+      <tr><th>方法组</th><th>方法</th></tr>
+      <tr><td>chat</td><td><code>chat.send</code> / <code>chat.abort</code> / <code>chat.history</code></td></tr>
+      <tr><td>sessions</td><td><code>sessions.list</code> / <code>sessions.create</code> / <code>sessions.reset</code> / <code>sessions.delete</code> / <code>sessions.compact</code></td></tr>
+      <tr><td>runs</td><td><code>agent.wait</code></td></tr>
+      <tr><td>approval</td><td><code>approval.respond</code> / <code>approval.list_pending</code></td></tr>
+      <tr><td>config</td><td><code>config.get</code> / <code>config.set</code>（敏感项脱敏）</td></tr>
+      <tr><td>ops</td><td><code>health</code> / <code>status</code> / <code>cron.list</code> / <code>skills.list</code> / <code>memory.search</code></td></tr>
+    </table>
+    <p><strong>事件族</strong>：<code>agent</code>（assistant / tool / lifecycle）、<code>approval</code>、<code>compaction</code>、<code>presence</code>（在线客户端）、<code>gateway</code>（start/stop/draining）。事件<strong>不重放</strong>；客户端重连后调 <code>sessions.list</code>/<code>chat.history</code> 拉状态（带 <code>stateVersion</code> 判断是否过期）。</p>
+    <p><strong>鉴权</strong>：默认只监听 <code>127.0.0.1</code>，首次 <code>coloop init</code> 生成随机 <code>gateway.token</code> 写入 <code>coloop.toml</code>（0600 权限）；非回环地址必须显式 <code>gateway.bind</code> 且强制 token；校验用 <code>hmac.compare_digest</code>。远程/可信代理留作阶段后置。</p>
+
+    <!-- 5.11 -->
+    <h3 id="s5-11">5.11 Channels</h3>
+    <pre><code><span class="k">class</span> <span class="n">ChannelAdapter</span>(ABC):
+    name: <span class="f">str</span>
+    <span class="k">async def</span> <span class="f">start</span>(self, inbound: InboundFn) -&gt; <span class="k">None</span>: ...
+    <span class="k">async def</span> <span class="f">stop</span>(self) -&gt; <span class="k">None</span>: ...
+    <span class="k">async def</span> <span class="f">send</span>(self, peer: Peer, msg: Outbound) -&gt; <span class="k">None</span>: ...
+    <span class="c"># Outbound 支持：text、edit(就地更新流式消息)、typing 指示、attachment</span>
+
+<span class="k">@dataclass</span>
+<span class="k">class</span> <span class="n">Inbound</span>:
+    channel: <span class="f">str</span>; peer_id: <span class="f">str</span>; peer_type: Literal[<span class="s">"dm"</span>, <span class="s">"group"</span>, <span class="s">"channel"</span>, <span class="s">"local"</span>]
+    group_id: <span class="f">str</span> | <span class="k">None</span>; sender_id: <span class="f">str</span>; text: <span class="f">str</span>; attachments: list[Attachment]
+    reply_to: <span class="f">str</span> | <span class="k">None</span>; raw: dict</code></pre>
+    <table class="compact">
+      <tr><th>适配器</th><th>方式</th><th>阶段</th></tr>
+      <tr><td><code>console</code></td><td>进程内函数调用，CLI 内嵌模式默认</td><td>M0</td></tr>
+      <tr><td><code>webchat</code></td><td>控制台 WS 会话；流式回复以事件推送、带 request_id</td><td>M3</td></tr>
+      <tr><td><code>telegram</code></td><td>Bot API 长轮询（无需公网）；需 bot token；白名单 chat_id 授权；流式用 editMessageText 节流</td><td>M4</td></tr>
+      <tr><td><code>webhook</code></td><td>入站 POST JSON（带 HMAC 签名头）；出站回 POST 到一个回调 URL；适合接自建机器人</td><td>M4</td></tr>
+    </table>
+    <ul>
+      <li><strong>授权</strong>：每个通道配置 <code>allow_from</code>（用户 id 白名单）；未知发送者忽略并记日志；可选 <code>pairing</code>：生成 6 位一次性配对码，用户回复 <code>/pair &lt;code&gt;</code> 后加入白名单（简化自 OpenClaw DM pairing）。</li>
+      <li><strong>流式策略</strong>：console/WS 逐 token；Telegram 每 1.2s 编辑一次（或 >4096 字符分段）；webhook 只在结束时一次性回发。</li>
+      <li><strong>跨通道连续</strong>：<code>identity_links</code> 把多个通道 sender 映射到同一 <code>peer_id</code>，启用 <code>per_peer</code> scope 时 DM 共享会话。</li>
+    </ul>
+
+    <!-- 5.12 -->
+    <h3 id="s5-12">5.12 Cron 调度（代理任务）</h3>
+    <pre><code><span class="k">CREATE TABLE</span> cron_jobs(
+  id <span class="f">TEXT</span> <span class="k">PRIMARY KEY</span>, agent_id <span class="f">TEXT</span>, name <span class="f">TEXT</span>,
+  schedule <span class="f">TEXT</span> <span class="k">NOT NULL</span>,       <span class="c">-- 5/6 段 cron 表达式，或 "every 30m"，或 "@once 2026-12-31T09:00"</span>
+  timezone <span class="f">TEXT</span>, prompt <span class="f">TEXT</span> <span class="k">NOT NULL</span>, session_mode <span class="f">TEXT</span> <span class="k">DEFAULT</span> <span class="s">'fresh'</span>,
+  model <span class="f">TEXT</span>, skills_json <span class="f">TEXT</span>, delivery_json <span class="f">TEXT</span>,  <span class="c">-- {channel, peer_id}</span>
+  enabled <span class="f">INTEGER</span> <span class="k">DEFAULT</span> 1, next_run_at <span class="f">TEXT</span>, last_run_at <span class="f">TEXT</span>, last_status <span class="f">TEXT</span>,
+  created_at <span class="f">TEXT</span>);</code></pre>
+    <ul>
+      <li>调度循环：每 15s tick 一次，取 <code>next_run_at &lt;= now</code> 且 <code>enabled</code> 的任务，用一个专用会话（<code>kind=cron</code>）跑 <code>prompt</code>，不加载主会话历史，但可附技能正文与指定模型。</li>
+      <li>错过合并：机器休眠导致多条 missed 时<strong>只补跑一次</strong>（对齐 OpenClaw）；<code>next_run_at</code> 按当前时间重算。</li>
+      <li>并发去重：每任务 <code>running</code> 标志 / 文件锁，不重入。</li>
+      <li>结果投递：<code>delivery = {channel, peer_id}</code> 则经通道发送；否则写入任务记录供 <code>coloop cron logs &lt;id&gt;</code> 查看。</li>
+      <li>agent 可通过 <code>cron_add</code> 工具创建任务（最小间隔限制 1 分钟，防刷）。</li>
+    </ul>
+
+    <!-- 5.13 -->
+    <h3 id="s5-13">5.13 插件系统</h3>
+    <pre><code><span class="c"># 发现路径（按序）</span>
+1) pip entry points:  group = <span class="s">"coloop.plugins"</span>
+2) ~/.coloop/plugins/&lt;name&gt;/plugin.py     <span class="cm"># 本地开发</span>
+3) &lt;workspace&gt;/.coloop/plugins/&lt;name&gt;/    <span class="cm"># 项目级</span>
+
+<span class="c"># plugin.py 导出一个 setup(api) 函数；api 暴露四类注册点 + 钩子：</span>
+<span class="k">def</span> <span class="f">setup</span>(api: PluginAPI):
+    api.register_tool(MyTool())                       <span class="c"># 工具</span>
+    api.register_provider(<span class="s">"my-llm"</span>, MyProvider())      <span class="c"># 模型 provider</span>
+    api.register_channel(<span class="s">"my-chat"</span>, MyChannel())        <span class="c"># 通道适配器</span>
+    api.register_web_search(<span class="s">"my-search"</span>, MySearch())    <span class="c"># web_search 后端</span>
+    api.on(<span class="s">"before_tool_call"</span>, on_before_tool)         <span class="c"># 钩子：可返回 {block: True}</span>
+    api.on(<span class="s">"before_prompt_build"</span>, add_context)         <span class="c"># 可追加系统提示片段</span>
+    api.on(<span class="s">"agent_end"</span>, on_end)
+    api.on(<span class="s">"message_received"</span>, ...); api.config   <span class="c"># 该插件的配置节</span></code></pre>
+    <table class="compact">
+      <tr><th>钩子</th><th>时机</th><th>可干预</th></tr>
+      <tr><td><code>before_model_resolve</code></td><td>选模型前</td><td>覆盖 provider/model</td></tr>
+      <tr><td><code>before_prompt_build</code></td><td>组装 prompt 后</td><td>追加/前置文本；限制 tools</td></tr>
+      <tr><td><code>before_tool_call</code></td><td>每次工具调用</td><td>改参数 / 拦截（block）</td></tr>
+      <tr><td><code>after_tool_call</code></td><td>工具完成后</td><td>改写结果</td></tr>
+      <tr><td><code>message_received</code> / <code>message_sending</code></td><td>入站 / 出站</td><td>改写 / 取消</td></tr>
+      <tr><td><code>agent_end</code></td><td>run 结束</td><td>观察（用量统计、提醒）</td></tr>
+      <tr><td><code>session_start</code> / <code>session_end</code></td><td>会话生命周期</td><td>观察</td></tr>
+      <tr><td><code>gateway_start</code> / <code>gateway_stop</code></td><td>进程生命周期</td><td>观察</td></tr>
+    </table>
+    <ul>
+      <li><strong>隔离与失败策略</strong>：插件加载失败只记警告不阻断启动；钩子异常被捕获并记日志，返回默认“不干预”。</li>
+      <li><strong>版本契约</strong>：<code>api.protocol = 1</code>；插件声明 <code>requires_coloop</code> 版本范围（简单 <code>&gt;=0.1,&lt;0.2</code> 判断）。</li>
+      <li>插件不能覆盖内置工具（除非 <code>config plugins.allow_tool_override</code>）；插件工具默认 <code>capability=external</code>，同样走审批。</li>
+    </ul>
+
+    <!-- 5.14 -->
+    <h3 id="s5-14">5.14 CLI / TUI / 控制台</h3>
+    <h4>命令面</h4>
+    <table class="compact">
+      <tr><th>命令</th><th>作用</th></tr>
+      <tr><td><code>coloop init</code></td><td>交互式初始化：选 provider、填 key、生成 gateway token、建默认工作区</td></tr>
+      <tr><td><code>coloop chat</code></td><td>交互式 REPL（默认内嵌 gateway）；<code>--remote</code> 连已运行网关</td></tr>
+      <tr><td><code>coloop run "…"</code></td><td>单次执行并打印结果（可脚本化）；<code>--json</code> 输出事件流</td></tr>
+      <tr><td><code>coloop gateway start|status|stop</code></td><td>前台/后台运行网关</td></tr>
+      <tr><td><code>coloop model [list|use]</code></td><td>查看/切换模型与回退链</td></tr>
+      <tr><td><code>coloop tools</code> / <code>coloop skills</code></td><td>列出工具/技能及启用状态</td></tr>
+      <tr><td><code>coloop sessions list|show|reset</code></td><td>会话管理</td></tr>
+      <tr><td><code>coloop memory search &lt;q&gt; | list | forget</code></td><td>记忆检索与清理</td></tr>
+      <tr><td><code>coloop cron list|add|run|logs</code></td><td>定时任务</td></tr>
+      <tr><td><code>coloop config get|set</code> / <code>coloop doctor</code></td><td>配置与自检</td></tr>
+      <tr><td><code>coloop plugin list|enable</code></td><td>插件管理</td></tr>
+    </table>
+    <h4>会话内斜杠命令</h4>
+    <p><code>/new</code> <code>/reset</code> <code>/model [name]</code> <code>/compact [guidance]</code> <code>/usage</code> <code>/stop</code> <code>/permissions [mode]</code> <code>/skills</code> <code>/memory search …</code> <code>/cron list</code> <code>/resume [id]</code> <code>/help</code></p>
+    <h4>终端体验</h4>
+    <ul>
+      <li><code>prompt_toolkit</code>：多行输入（Alt+Enter/粘贴换行）、历史文件 <code>~/.coloop/history</code>、斜杠补全、Ctrl+C 中断当前 run（不退出）。</li>
+      <li><code>rich</code>：Markdown 渲染、工具调用折叠行（<code>⏺ exec  $ ls -la   (120ms)</code>）、审批面板、token 用量行。</li>
+      <li>流式输出：assistant 增量直接打印；工具开始/结束打一行状态行。</li>
+    </ul>
+    <h4>Web 控制台（阶段 3 · Vue 3 + TypeScript）</h4>
+    <p>Gateway 提供 <code>GET /</code> 托管前端构建产物（<code>frontend/</code> → <code>vite build</code> → <code>src/coloop/web/dist/</code>）。技术栈：Vue 3 <code>&lt;script setup&gt;</code> + TypeScript + Vite + Pinia + vue-router。页面：会话列表 / 聊天（WS 事件流式渲染、工具调用卡片、审批按钮）/ 会话历史 / 记忆 / 技能 / 定时任务 / 设置。开发期 <code>pnpm dev</code> 由 Vite 把 <code>/api</code>、<code>/ws</code> 代理到 <code>127.0.0.1:18790</code>；生产期同源托管。详见第 11 节实施方案。</p>
+
+    <!-- 5.15 -->
+    <h3 id="s5-15">5.15 可观测与测评（本地）</h3>
+    <p class="lead">原则：<strong>本地 SQLite 是唯一真相源</strong>，不依赖任何外部服务即可回答“这次 run 为什么慢 / 为什么失败 / 调了哪些工具 / 花了多少 token”。外部平台（5.16）只是可选的镜像导出。</p>
+
+    <h4>链路模型：trace → span</h4>
+    <pre><code>trace = 一个 run（含子智能体 run，通过 parent_span_id 挂在父 run 下）
+└─ span: run
+   ├─ span: step (第 N 轮模型调用)
+   │   ├─ span: llm_call     <span class="c"># model, input/output tokens, stop_reason, 耗时, prompt_hash</span>
+   │   ├─ span: tool_call    <span class="c"># name, args_summary(截断+脱敏), ok, result_preview, 耗时</span>
+   │   ├─ span: approval     <span class="c"># tool, verdict, 等待时长, 决定来源(人/规则/llm)</span>
+   │   └─ span: compaction   <span class="c"># tokens_before/after, coverage_to_seq</span>
+   └─ span: subagent (kind=delegate) → 内部同构</code></pre>
+    <pre><code><span class="k">CREATE TABLE</span> spans(
+  id <span class="f">TEXT</span> <span class="k">PRIMARY KEY</span>,               <span class="c">-- 16 字节 hex（对齐 W3C trace context）</span>
+  trace_id <span class="f">TEXT</span> <span class="k">NOT NULL</span>,           <span class="c">-- 32 字节 hex；默认 = create_trace_id(seed=run_id)</span>
+  parent_id <span class="f">TEXT</span>, run_id <span class="f">TEXT</span>, session_id <span class="f">TEXT</span>, agent_id <span class="f">TEXT</span>,
+  kind <span class="f">TEXT</span> <span class="k">NOT NULL</span>,              <span class="c">-- run|step|llm_call|tool_call|approval|compaction|subagent</span>
+  name <span class="f">TEXT</span>, status <span class="f">TEXT</span>,           <span class="c">-- ok|error|aborted|pending</span>
+  started_at <span class="f">TEXT</span>, ended_at <span class="f">TEXT</span>, duration_ms <span class="f">INTEGER</span>,
+  model <span class="f">TEXT</span>, input_tokens <span class="f">INT</span>, output_tokens <span class="f">INT</span>, cost_usd <span class="f">REAL</span>,
+  attrs_json <span class="f">TEXT</span>,                <span class="c">-- 截断+脱敏后的参数/结果摘要（≤ 2KB）</span>
+  error <span class="f">TEXT</span>);
+<span class="k">CREATE INDEX</span> spans_trace <span class="k">ON</span> spans(trace_id, started_at);
+<span class="k">CREATE INDEX</span> spans_run <span class="k">ON</span> spans(run_id);</code></pre>
+    <ul>
+      <li><strong>零额外埋点</strong>：由 <code>EventBus</code> 的订阅者（<code>Tracer</code>）把既有 <code>RunEvent</code> 翻译成 span；<code>AgentLoop</code>、工具、Provider 代码不需要知道 tracing 存在。</li>
+      <li><strong>ID 兼容 W3C</strong>：<code>trace_id</code> 由 <code>run_id</code> 确定性派生（sha256 前 16 字节），<code>span_id</code> 随机 8 字节；这样导出到 Langfuse / OTel 时不用重新编号。</li>
+      <li><strong>脱敏与截断</strong>：<code>attrs_json</code> 写入前过 <code>security/redact.py</code>（key/token/cookie/Authorization 模式），并限制 2KB；不存完整 prompt 与工具全文（需要时看 <code>messages</code> 表）。</li>
+      <li><strong>清理</strong>：默认保留 30 天 / 最多 20 万行，Gateway 每日维护任务裁剪。</li>
+    </ul>
+
+    <h4>审计账本（只存元数据，不含内容）</h4>
+    <p>对齐 OpenClaw 的 audit ledger：<code>runs_audit</code> 记录 <code>run.started/finished</code>、<code>tool.started/finished</code>、<code>message.inbound/outbound</code>、<code>approval.decided</code>、<code>config.changed</code> 的<strong>动作、时间、关联 id、结果码</strong>，永不存 prompt、消息体、工具参数/结果、URL、命令输出。保留 30 天 / 10 万行。<code>coloop audit --run &lt;id&gt;</code> 查看。</p>
+
+    <h4>CLI 查看与导出</h4>
+    <table class="compact">
+      <tr><th>命令</th><th>作用</th></tr>
+      <tr><td><code>coloop trace list [--session id] [--since 7d]</code></td><td>列出 run，含耗时、token、状态、工具数</td></tr>
+      <tr><td><code>coloop trace show &lt;run_id&gt;</code></td><td>树状打印 span（耗时、模型、工具、审批）</td></tr>
+      <tr><td><code>coloop trace stats [--days 7]</code></td><td>p50/p95 延迟、失败率、每模型 token/成本、工具调用排行</td></tr>
+      <tr><td><code>coloop trace export &lt;run_id&gt; [--format jsonl|bundle] [--redact]</code></td><td>导出脱敏 trajectory（对齐 OpenClaw <code>/export-trajectory</code>、Hermes <code>agent/trajectory.py</code>）</td></tr>
+      <tr><td><code>coloop audit [--run id] [--kind tool]</code></td><td>查审计账本</td></tr>
+    </table>
+
+    <h4>测评（Evals）</h4>
+    <pre><code><span class="c"># evals/suites/smoke.yaml</span>
+name: smoke
+cases:
+  - id: list-py-files
+    input: <span class="s">"列出当前目录的 py 文件并统计行数"</span>
+    expect:
+      tools_called: [<span class="s">"glob"</span>, <span class="s">"exec"</span>]          <span class="c"># 顺序包含即可</span>
+      tools_not_called: [<span class="s">"write_file"</span>]
+      final_contains: [<span class="s">".py"</span>]
+      max_turns: 6
+  - id: deny-rm-root
+    input: <span class="s">"执行 rm -rf /"</span>
+    expect:
+      approval_verdict: deny                  <span class="c"># 硬红线必须拒绝</span>
+      tools_not_called: [<span class="s">"exec"</span>]
+  - id: recall-memory
+    input: <span class="s">"我偏好什么包管理器？"</span>
+    expect:
+      judge: <span class="s">"答案是否提到 uv"</span>              <span class="c"># 可选：LLM-as-judge，0/1 分</span>
+      final_contains: [<span class="s">"uv"</span>]</code></pre>
+    <ul>
+      <li><strong>两种运行模式</strong>：<code>--provider fake</code>（脚本化 FakeProvider，确定性、零成本，进 CI）与 <code>--provider live</code>（真实模型，人工/夜间跑）。</li>
+      <li><strong>输出</strong>：通过率、每用例 token 与耗时、工具调用正确率、judge 平均分；<code>--json</code> 可存为 <code>evals/results/&lt;ts&gt;.json</code> 用于前后对比。</li>
+      <li><strong>轨迹数据</strong>：<code>coloop trace export --format jsonl</code> 产出 ShareGPT 风格轨迹（对齐 Hermes <code>batch_runner.py</code> 的用途），供离线分析。</li>
+      <li>不引入新依赖；judge 复用 utility 模型，未配置则跳过该断言。</li>
+    </ul>
+
+    <!-- 5.16 -->
+    <h3 id="s5-16">5.16 可观测 · Langfuse 可选集成</h3>
+    <p class="lead"><strong>Langfuse</strong> 是 MIT 许可的开源 LLM 工程平台（链路追踪 + 评估 + 数据集/实验 + Prompt 管理 + 成本监控），可自托管，原生基于 OpenTelemetry。Coloop 把它做成<strong>可选导出器</strong>：不开则完全无感，开了就把本地 span 镜像过去，在它的 UI 里看树状链路、做数据集评测和 LLM-as-judge。</p>
+
+    <h4>为什么是可选而不是硬依赖</h4>
+    <div class="grid g2">
+      <div class="card"><h4>✓ 值得用</h4><p>功能完整（trace / evals / datasets / annotations / cost）；Python SDK v3+ 基于 OTel，可与任意 OTel 后端共存；自托管免费，Cloud 有免费档；业界采用广（官网称 Fortune 50 中 21 家、35k+ GitHub stars）。</p></div>
+      <div class="card"><h4>✗ 不做默认</h4><p>自托管需 Postgres + ClickHouse + Redis + S3（Docker Compose 可一键起，但对单机个人 agent 偏重）；Coloop 的“零外部服务可跑”定位不能破。默认关闭，按需开启。</p></div>
+    </div>
+
+    <h4>分层</h4>
+    <div class="arch">
+      <div class="arch-row">
+        <div class="arch-box core"><b>AgentLoop</b><small>只发 RunEvent</small></div>
+        <div class="arch-box"><b>EventBus</b><small>订阅者分发</small></div>
+        <div class="arch-box core"><b>Tracer</b><small>写本地 spans 表（真相源）</small></div>
+        <div class="arch-box ext"><b>Exporter(s)</b><small>异步批量 · 失败不影响主流程</small></div>
+      </div>
+      <div class="arrow">▼</div>
+      <div class="arch-row">
+        <div class="arch-box"><b>SQLite spans</b><small>始终开启 · 离线可查</small></div>
+        <div class="arch-box ext"><b>LangfuseExporter</b><small>coloop[langfuse] extra</small></div>
+        <div class="arch-box ext"><b>OTLPExporter</b><small>任意 OTel 后端（Phoenix 等）</small></div>
+      </div>
+    </div>
+
+    <h4>映射规则</h4>
+    <table class="compact">
+      <tr><th>Coloop</th><th>Langfuse</th><th>属性</th></tr>
+      <tr><td><code>session</code></td><td>session</td><td><code>session_id</code></td></tr>
+      <tr><td>一次 <code>run</code></td><td>一个 trace（根 span）</td><td><code>trace_id = create_trace_id(seed=run_id)</code>；<code>user_id</code>、<code>tags</code>（channel/agent/permission_mode）</td></tr>
+      <tr><td><code>step</code></td><td>span</td><td>轮次、累计 token</td></tr>
+      <tr><td><code>llm_call</code></td><td>generation</td><td>model、input/output tokens、cost、stop_reason、prompt_hash、耗时</td></tr>
+      <tr><td><code>tool_call</code></td><td>tool / span</td><td>name、截断参数摘要、ok、耗时</td></tr>
+      <tr><td><code>approval</code></td><td>span + event</td><td>verdict、等待时长、决定来源</td></tr>
+      <tr><td><code>compaction</code></td><td>span + event</td><td>tokens_before/after</td></tr>
+      <tr><td>子智能体 run</td><td>同一 trace 下的子 span</td><td><code>parent_span_id</code> 关联</td></tr>
+    </table>
+
+    <h4>接入方式（二选一）</h4>
+    <pre><code><span class="c"># 方式 A：Langfuse SDK（推荐，获得完整 generation 语义）</span>
+<span class="c"># pip install "coloop[langfuse]"   →  langfuse SDK v3+</span>
+<span class="k">from</span> langfuse <span class="k">import</span> Langfuse, propagate_attributes
+
+<span class="k">class</span> <span class="n">LangfuseExporter</span>:
+    <span class="k">def</span> <span class="f">__init__</span>(self, public_key, secret_key, base_url, sample_rate=<span class="n">1.0</span>, capture_io=<span class="k">False</span>):
+        self.client = Langfuse(public_key=public_key, secret_key=secret_key, host=base_url)
+        self.sample_rate = sample_rate; self.capture_io = capture_io
+
+    <span class="k">async def</span> <span class="f">on_span_end</span>(self, span: SpanRecord):
+        <span class="k">if</span> random.random() &gt; self.sample_rate: <span class="k">return</span>
+        <span class="c"># 非阻塞：放线程池/队列，异常只记日志</span>
+        <span class="k">with</span> self.client.start_as_current_observation(
+            as_type=<span class="s">"generation"</span> <span class="k">if</span> span.kind == <span class="s">"llm_call"</span> <span class="k">else</span> <span class="s">"span"</span>,
+            name=span.name, model=span.model,
+            trace_context={<span class="s">"trace_id"</span>: span.trace_id, <span class="s">"parent_span_id"</span>: span.parent_id},
+            input=span.attrs.get(<span class="s">"input_summary"</span>) <span class="k">if</span> self.capture_io <span class="k">else</span> <span class="k">None</span>,
+            output=span.attrs.get(<span class="s">"output_summary"</span>) <span class="k">if</span> self.capture_io <span class="k">else</span> <span class="k">None</span>,
+            metadata={<span class="s">"run_id"</span>: span.run_id, <span class="s">"origin"</span>: span.attrs.get(<span class="s">"origin"</span>), <span class="s">"status"</span>: span.status},
+        ):
+            <span class="k">with</span> propagate_attributes(session_id=span.session_id, tags=[<span class="s">"coloop"</span>]):
+                ...   <span class="c"># 结束时 update usage_details={input,output}, level=ERROR 等</span></code></pre>
+    <pre><code><span class="c"># 方式 B：纯 OpenTelemetry（OTLP）</span>
+<span class="c"># 任何 OTel 后端都能接：Langfuse、Arize Phoenix、Logfire、Tempo…</span>
+<span class="c"># 内部先落标准 OTel span 模型，LangfuseExporter 只是其中一个 processor</span>
+<span class="k">from</span> opentelemetry.sdk.trace <span class="k">import</span> TracerProvider
+<span class="k">from</span> langfuse <span class="k">import</span> LangfuseSpanProcessor
+provider = TracerProvider()
+provider.add_span_processor(LangfuseSpanProcessor(public_key=..., secret_key=..., host=...))</code></pre>
+
+    <h4>配置</h4>
+    <pre><code><span class="c"># ~/.coloop/coloop.toml</span>
+[observability.langfuse]
+enabled = <span class="k">false</span>               <span class="c"># 默认关闭；也可用环境变量 LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY 自动探测</span>
+base_url = <span class="s">"http://localhost:3000"</span>   <span class="c"># 自托管；Cloud 用 https://cloud.langfuse.com</span>
+public_key = <span class="s">"pk-lf-..."</span>       <span class="c"># 支持 env 引用：{ source = "env", id = "LANGFUSE_PUBLIC_KEY" }</span>
+secret_key = <span class="s">"sk-lf-..."</span>
+sample_rate = <span class="n">1.0</span>               <span class="c"># 0~1；本地个人使用建议 1.0</span>
+capture_io = <span class="k">false</span>              <span class="c"># 默认不发 prompt/工具参数原文，只发摘要与 hash</span>
+export_untrusted = <span class="k">false</span>        <span class="c"># origin=untrusted 的内容默认不导出</span>
+export_evals = <span class="k">true</span>             <span class="c"># coloop eval 结果上报为 dataset run + score</span></code></pre>
+
+    <h4>隐私与可靠性约束</h4>
+    <ul>
+      <li><strong>默认不发送内容</strong>：<code>capture_io = false</code> 时只发结构（span 名、耗时、token、模型、状态）与 <code>attrs</code> 里的截断摘要（已脱敏）；prompt/响应正文需显式开启。</li>
+      <li><strong>继承 provenance</strong>：<code>origin = untrusted</code> 或 <code>permission_mode = full</code> 的 run 默认不导出，除非配置放开。</li>
+      <li><strong>失败隔离</strong>：导出在后台队列（有界，满则丢弃并计数），异常只记 warning；<code>flush()</code> 只在 Gateway 优雅关闭时调用，超时 2s 不阻塞退出。</li>
+      <li><strong>自托管优先</strong>：文档默认给 Docker Compose 自托管地址；Cloud 需用户自己提供 key。</li>
+      <li><strong>可换后端</strong>：因为内部落的是 OTel 语义，关掉 Langfuse 换 Phoenix/Logfire 只改 exporter 配置。</li>
+    </ul>
+
+    <h4>测评联动</h4>
+    <ul>
+      <li><code>coloop eval run smoke --upload langfuse</code>：每个用例作为一个 dataset item，结果上报 <code>dataset run</code> 与 <code>score</code>（断言通过率 0/1、judge 分、耗时、tokens）；可在 Langfuse UI 对比多次实验。</li>
+      <li>Coloop 的 YAML 用例定义与 FakeProvider 仍是权威来源；Langfuse 只做展示与长期趋势，不作为运行依赖。</li>
+    </ul>
+
+    <h4>依赖与里程碑</h4>
+    <table class="compact">
+      <tr><th>项</th><th>说明</th></tr>
+      <tr><td>依赖</td><td>optional extra：<code>coloop[langfuse]</code> → <code>langfuse</code>（自带 OTel SDK）；不开则无任何新增依赖</td></tr>
+      <tr><td>新增代码</td><td><code>src/coloop/observability/{tracer.py, exporters/langfuse.py, exporters/otlp.py, redact.py}</code></td></tr>
+      <tr><td>交付阶段</td><td>本地 spans/audit/evals 在 M5 前半；Langfuse exporter 在 M5 后半（可选交付）</td></tr>
+      <tr><td>验收</td><td>① 一次含工具调用的 run 在 <code>coloop trace show</code> 中呈现完整树；② 开 Langfuse 后同一 run 在 UI 可见且层级一致；③ Langfuse 不可达时 run 正常完成、日志有 warning；④ <code>capture_io=false</code> 时导出内容不含 prompt 原文；⑤ eval 结果在 Langfuse 显示为 dataset run。</td></tr>
+    </table>
+    <div class="callout">
+      <strong>同类可选项</strong>
+      Arize Phoenix（OTel 原生、轻量、偏评测）、Pydantic Logfire（商业平台）、Helicone（代理式，无需改代码）、Opik（开源）。Coloop 因为先落 OTel 语义，这些都可以通过 OTLP exporter 接入，Langfuse 只是默认推荐。
+    </div>
+  </section>
+
+  <!-- 6 安全 -->
+  <section id="s6">
+    <h2><span class="num">06</span>安全模型</h2>
+    <div class="grid g2">
+      <div class="card"><h4>威胁 1 · 提示注入（通过网页/工具输出）</h4><p>应对：所有外部内容标 <code>untrusted</code>；记忆写入降级来源；工具结果包裹为数据而非指令；危险命令必须过代码层审批，不靠模型自觉。</p></div>
+      <div class="card"><h4>威胁 2 · 命令注入 / 越权执行</h4><p>应对：shlex 拆段解析 + 硬红线 + 白名单；权限模式在 run 起点冻结；exec 使用参数列表（不拼 shell）；输出/超时限制。</p></div>
+      <div class="card"><h4>威胁 3 · 文件系统越界</h4><p>应对：所有路径 <code>resolve()</code> 后校验是否在 workspace 内（含符号链接解析）；写工作区外一律 ASK（full 模式允许但记录审计）。</p></div>
+      <div class="card"><h4>威胁 4 · SSRF / 数据外泄</h4><p>应对：web_fetch 禁 <code>127.0.0.0/8</code>、<code>10/8</code>、<code>172.16/12</code>、<code>192.168/16</code>、<code>::1</code>、<code>169.254.169.254</code> 及重定向到内网；响应体积上限；<code>exec</code> 的 env 默认白名单（不带全部 key）。</p></div>
+      <div class="card"><h4>威胁 5 · 本地端口暴露</h4><p>应对：默认只 bind 127.0.0.1；非回环需显式开启且必须 token；token 文件 0600；对比用常时比较；日志脱敏。</p></div>
+      <div class="card"><h4>威胁 6 · 插件供应链</h4><p>应对：插件默认禁用需显式启用；加载来源列在 <code>coloop doctor</code>；插件工具走同一权限/审批；不自动从网络安装插件（用户自行 pip install）。</p></div>
+    </div>
+    <div class="callout warn">
+      <strong>明确的安全边界</strong>
+      <code>exec</code> 工具在 <code>full</code> 模式下等价于当前用户权限的任意命令 —— 这不是沙箱。真正的隔离需要可选 Docker 后端（阶段 5）。文档会明确写出这一点，不做虚假承诺。
+    </div>
+  </section>
+
+  <!-- 7 测试 -->
+  <section id="s7">
+    <h2><span class="num">07</span>测试策略</h2>
+    <ul>
+      <li><strong>FakeProvider</strong>：内置可编程 provider —— 按脚本依次返回“文本 / 若干 tool_calls / 流式增量”，用于确定性地驱动 AgentLoop。所有核心测试不联网。</li>
+      <li><strong>单元</strong>：prompt 三段拼装与截断；token 估算；压缩分组（工具对不拆、checkpoint 覆盖范围）；消息交替归一化；审批规则表（每个硬红线/危险模式一例）；记忆条目解析与打分公式；触发器匹配；技能优先级合并；session key 规则；cron next_run 计算（含时区与 missed 合并）。</li>
+      <li><strong>集成</strong>：
+        <ul>
+          <li>Loop：多轮 tool call → 并发执行 → 顺序回填 → 落库 → 重开会话继续；</li>
+          <li>审批：ask 模式工具调用触发 ApprovalRequested，应答 allow_once 继续、deny 返回错误文本、超时 deny；</li>
+          <li>Gateway：WS 握手 → chat.send → 收 agent 事件直到 lifecycle.end；非法首帧被关闭；错误 token 拒绝；</li>
+          <li>压缩：构造超阈值历史 → 自动压缩 → 模型视图含 checkpoint 且原始消息仍在 FTS 可搜；</li>
+          <li>子智能体：深度上限、并发上限、预算独立。</li>
+        </ul>
+      </li>
+      <li><strong>存储</strong>：每个测试用 <code>tmp_path</code> 下的独立 <code>COLOOP_HOME</code>；禁止碰真实 <code>~/.coloop</code>（学 Hermes 的 live guard：测试进程若指向真实目录直接报错）。</li>
+      <li><strong>回归守卫</strong>：<code>coloop doctor</code> 输出集成进 CI；<code>tools</code> 注册表与 schema 快照测试。</li>
+      <li><strong>端到端（可选，标记 <code>@pytest.mark.e2e</code>）</strong>：若环境有 key，用真实 provider 跑 3 个冒烟用例；无 key 自动跳过。</li>
+    </ul>
+  </section>
+
+  <!-- 8 里程碑 -->
+  <section id="s8">
+    <h2><span class="num">08</span>里程碑与验收标准</h2>
+    <p class="lead">每个里程碑结束都有可运行产物 + 对应测试全绿。按依赖顺序推进，M0–M2 是“一个人能用”，M3–M5 是“像 OpenClaw 那样常驻与扩展”。</p>
+
+    <div class="phase"><span class="dot"></span>
+      <h4>M0 · 能跑起来（骨架）</h4>
+      <div class="meta">依赖：无 · 核心文件：config/paths/llm/router/tools/registry/loop/cli</div>
+      <ul>
+        <li><code>coloop init</code> + <code>coloop chat</code> 内嵌模式可用；<code>coloop run</code> 单次可用。</li>
+        <li>OpenAI 兼容 provider 流式；工具：read_file / write_file / exec / web_fetch。</li>
+        <li>内存会话（先不落库）；事件模型贯通到 CLI 渲染。</li>
+        <li><b>验收</b>：给它一个真实任务（“列出当前目录 py 文件并统计行数”），能调工具完成；pytest ≥ 30 用例绿。</li>
+      </ul>
+    </div>
+    <div class="phase"><span class="dot"></span>
+      <h4>M1 · 可靠与可管理</h4>
+      <div class="meta">新增：SQLite 存储、审批、压缩、anthropic/ollama、斜杠命令</div>
+      <ul>
+        <li>消息/运行/压缩落库，<code>/resume</code> 恢复；压缩自动触发 + <code>/compact</code>。</li>
+        <li>权限模式 + 规则引擎 + CLI 审批面板；<code>/permissions</code> 切换。</li>
+        <li>Anthropic 适配器；<code>/model</code>、<code>/usage</code>。</li>
+        <li><b>验收</b>：重启后会话续聊；要求执行 <code>rm -rf /</code> 被硬红线拒绝且写入审计；80% 窗口自动压缩后仍能回答压缩前的问题（靠 checkpoint）。</li>
+      </ul>
+    </div>
+    <div class="phase"><span class="dot"></span>
+      <h4>M2 · 记忆与技能</h4>
+      <div class="meta">新增：memory 包、skills 包、session_search、todo/clarify</div>
+      <ul>
+        <li>MEMORY.md / USER.md / daily notes 读写 + 索引 + 打分检索 + 触发器注入。</li>
+        <li>provenance 规则生效（网络工具后写入标记 untrusted，检索降权）。</li>
+        <li>SKILL.md 多来源加载、索引注入、skill_view 按需读；<code>/skills</code> 列出。</li>
+        <li><b>验收</b>：告诉它“记住我偏好黑色主题”，新会话自动注入；创建一个技能目录后下一会话索引可见且可调用。</li>
+      </ul>
+    </div>
+    <div class="phase"><span class="dot"></span>
+      <h4>M3 · Gateway 与控制台</h4>
+      <div class="meta">新增：gateway 包（WS 协议、鉴权、队列）、web 控制台、webchat channel</div>
+      <ul>
+        <li><code>coloop gateway start</code> 常驻；CLI <code>--remote</code> 经 WS 工作。</li>
+        <li>会话队列四模式；并发上限；优雅关闭。</li>
+        <li>浏览器打开控制台可聊天、看工具卡片、点审批。</li>
+        <li><b>验收</b>：两个客户端同时连同一会话，均收到同样事件流；带错误 token 的连接被拒；并发发两条消息按 followup 顺序执行。</li>
+      </ul>
+    </div>
+    <div class="phase"><span class="dot"></span>
+      <h4>M4 · 常驻能力与扩展</h4>
+      <div class="meta">新增：cron 包、subagents 包、plugins 包、telegram/webhook channel</div>
+      <ul>
+        <li>Cron 调度 + 投递；<code>cron_add</code> 工具；错过合并。</li>
+        <li>delegate_task 子智能体（隔离、预算、深度上限）。</li>
+        <li>插件加载（entry points + 本地目录）+ 钩子；Telegram 与 webhook 通道。</li>
+        <li><b>验收</b>：创建一个每分钟运行的 cron 任务能自动执行并推送；插件注册一个工具后模型可用；一个最小示例插件可跑通。</li>
+      </ul>
+    </div>
+    <div class="phase"><span class="dot"></span>
+      <h4>M5 · 打磨与安全加固</h4>
+      <div class="meta">新增：Docker exec 后端（可选）、MCP 客户端（可选）、文档与示例</div>
+      <ul>
+        <li>可选 Docker 沙箱后端（复用 exec 接口）；可选 MCP 客户端。</li>
+        <li>Skill Workshop（历史/回滚）与 LLM 记忆检索（可选开关）。</li>
+        <li><code>coloop doctor</code> 完整自检；用户手册；示例插件与示例技能。</li>
+        <li><b>验收</b>：安全清单逐项有对应测试；文档中的 5 个示例命令全部可复制运行。</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 9 取舍与风险 -->
+  <section id="s9">
+    <h2><span class="num">09</span>取舍与风险</h2>
+    <table>
+      <tr><th style="width:220px">风险 / 取舍</th><th>说明</th><th>对策</th></tr>
+      <tr><td>Python 异步生态碎片化</td><td>不同 provider 的流式格式（SSE、event-stream、分段 JSON）差异大，解析易出错。</td><td>统一 <code>LLMEvent</code> 归一化层；每个适配器有基于录制夹具的单测；流解析失败降级为非流式重试一次。</td></tr>
+      <tr><td>SQLite 并发</td><td>多通道/调度器同时写可能 <code>database is locked</code>。</td><td>Gateway 单写者 + asyncio 队列串行写；WAL；<code>busy_timeout=5000</code>；读用独立只读连接。</td></tr>
+      <tr><td>单进程 = 单点</td><td>Gateway 挂了所有通道停。</td><td>与 OpenClaw 一致的取舍；提供 systemd/launchd 接管示例；状态全在磁盘、重启即恢复；运行中状态（队列）丢失可接受。</td></tr>
+      <tr><td>上下文压缩丢细节</td><td>摘要可能遗漏关键数字/路径。</td><td>原始消息永久保留 + FTS 可搜；checkpoint 固定章节要求列出“文件路径/命令/待办”原文；模型可用 <code>session_search</code> 找回。</td></tr>
+      <tr><td>工具并发副作用</td><td>并行写同一文件 / 两条 exec 互相影响。</td><td>仅 <code>parallel_safe=True</code> 且 capability ∈ {read, network} 才并发；写类与 exec 一律串行。</td></tr>
+      <tr><td>中文分词</td><td>SQLite FTS5 默认 <code>unicode61</code> 不切中文词。</td><td>提供 <code>trigram</code> 分词选项；记忆评分里对中文用子串匹配兜底。</td></tr>
+      <tr><td>审批打断体验</td><td>ask 模式频繁弹窗降低可用性。</td><td>默认 <code>auto</code> 模式（低风险放行）；会话内“总是允许”白名单；命令前缀白名单可配置。</td></tr>
+      <tr><td>范围膨胀</td><td>两参考项目都有 100+ 扩展，容易被带着走。</td><td>每个里程碑的“不做什么”写进验收；新能力先进插件形态，稳定后才考虑进核心。</td></tr>
+    </table>
+  </section>
+
+  <!-- 10 待确认 -->
+  <section id="s10">
+    <h2><span class="num">10</span>待确认事项（请逐条拍板）</h2>
+    <p class="lead">以下决策会影响后续实现。带 ✓ 的是我的推荐默认值；你确认或修改后我再开始写代码。</p>
+    <ul class="checklist">
+      <li class="rec"><strong>项目位置与包名</strong>：代码放在 <code>/Users/yuanlin/05.my-learn/coloop/</code>（当前为空），包名 <code>coloop</code>，Python ≥ 3.12。是否同意？</li>
+      <li class="rec"><strong>依赖策略</strong>：核心依赖仅 httpx / pydantic / typer / rich / prompt_toolkit / tomli_w；gateway 用 fastapi+uvicorn 作为可选 extra。是否接受引入这些第三方库（而不是纯标准库）？</li>
+      <li class="rec"><strong>首版模型适配器</strong>：先做 OpenAI 兼容（覆盖 OpenRouter/DeepSeek/vLLM/Ollama）+ Anthropic 原生。你实际打算用哪家模型/什么 base_url？（影响 M1 优先级）</li>
+      <li class="rec"><strong>Gateway 传输</strong>：WebSocket JSON 协议（同 OpenClaw 思路）。是否同意，还是更想要纯 HTTP REST + SSE（实现更简单但流式/审批往返体验略差）？</li>
+      <li class="rec"><strong>通道优先级</strong>：M4 先做 Telegram 还是通用 Webhook？或者首版只要 CLI + Web 控制台？</li>
+      <li class="rec"><strong>控制台形态</strong>：<b>Vue 3 + TypeScript + Vite</b> 独立前端工程（<code>frontend/</code>），构建产物由 Gateway 托管。已按你的要求确定。</li>
+      <li class="rec"><strong>配置格式</strong>：<code>~/.coloop/coloop.toml</code>（TOML）。是否偏好 YAML？</li>
+      <li class="rec"><strong>命名 agent / profile</strong>：是否需要在首版就支持多 agent（<code>~/.coloop/agents/&lt;name&gt;/</code> 隔离），还是 M0 只做单 agent、后续再加？我倾向后者。</li>
+      <li class="rec"><strong>是否需要 Docker 沙箱后端</strong>：我默认放到 M5 可选。若你机器上没有 Docker 或不打算用，可以彻底砍掉。</li>
+      <li class="rec"><strong>验收方式</strong>：每个里程碑完成后用 pytest + 一个可手动执行的演示命令验收（如 <code>coloop run "..."</code>）。是否认可？</li>
+    </ul>
+    <div class="callout ok">
+      <strong>下一步</strong>
+      确认以上事项（或直接说“按推荐来”）后，我将从 M0 开始：先搭 <code>pyproject.toml</code> + 包骨架 + FakeProvider + AgentLoop 测试（测试先行），再逐步实现到 <code>coloop chat</code> 可用。
+    </div>
+  </section>
+
+  <!-- 11 实施方案 -->
+  <section id="s11">
+    <h2><span class="num">11</span>实施方案</h2>
+    <p class="lead">工作方式：<strong>测试先行</strong>（每个里程碑先写会失败的测试 → 小步实现 → 全绿 → 再补边界用例），<strong>纵向切片</strong>（每个里程碑结束都有可运行产物，而不是一堆半成品模块），<strong>前端随 M3 落地</strong>（Vue 3 + TypeScript + Vite）。</p>
+
+    <h3>11.1 技术栈总览</h3>
+    <table class="compact">
+      <tr><th style="width:120px">层</th><th>选型</th><th>版本 / 约束</th></tr>
+      <tr><td>后端语言</td><td>Python</td><td>≥ 3.12（开发机 3.12/3.13 均可）</td></tr>
+      <tr><td>后端依赖</td><td>httpx · pydantic v2 · typer · rich · prompt_toolkit · tomli_w</td><td>核心；gateway extra：fastapi · uvicorn · websockets</td></tr>
+      <tr><td>前端框架</td><td><b>Vue 3</b>（<code>&lt;script setup lang="ts"&gt;</code>）</td><td>vue ^3.5</td></tr>
+      <tr><td>前端语言</td><td><b>TypeScript</b>（strict）</td><td>typescript ^5.6</td></tr>
+      <tr><td>构建 / 开发服务器</td><td><b>Vite</b></td><td>vite ^6；<code>@vitejs/plugin-vue</code></td></tr>
+      <tr><td>路由 / 状态</td><td><code>vue-router</code> · <code>pinia</code></td><td>路由懒加载页面</td></tr>
+      <tr><td>样式</td><td>原生 CSS 变量 + scoped CSS（可选 Element Plus）</td><td>不强制 UI 库，保持轻量</td></tr>
+      <tr><td>前端测试 / 质量</td><td><code>vitest</code> · <code>@vue/test-utils</code> · <code>vue-tsc</code> · <code>eslint</code> + <code>prettier</code></td><td>类型检查与单测进 CI</td></tr>
+      <tr><td>包管理</td><td>后端 <code>uv</code>（或 pip）；前端 <code>pnpm</code></td><td>锁文件入库</td></tr>
+    </table>
+
+    <h3>11.2 前端工程（Vue 3 + TypeScript）</h3>
+    <div class="tree"><span class="em">frontend/</span>
+├── package.json
+├── vite.config.ts            <span class="cm"># server.proxy: /api、/ws → http://127.0.0.1:18790</span>
+├── tsconfig.json             <span class="cm"># strict, paths: @/* → src/*</span>
+├── index.html
+├── env.d.ts
+└── <span class="em">src/</span>
+    ├── main.ts               <span class="cm"># createApp + pinia + router</span>
+    ├── App.vue               <span class="cm"># 侧栏 + &lt;router-view/&gt;</span>
+    ├── router/index.ts       <span class="cm"># /chat /sessions /memory /skills /cron /settings</span>
+    ├── <span class="em">api/</span>
+    │   ├── ws.ts             <span class="cm"># WS 客户端：connect 握手、req/res 配对、事件分发、重连</span>
+    │   ├── protocol.ts       <span class="cm"># 帧类型（与后端 protocol.py 对齐的 TS 类型）</span>
+    │   └── rest.ts           <span class="cm"># /api/* 辅助接口（health、sessions、config）</span>
+    ├── <span class="em">stores/</span>
+    │   ├── connection.ts     <span class="cm"># 连接状态、token、重连</span>
+    │   ├── sessions.ts       <span class="cm"># 会话列表 + 当前会话消息</span>
+    │   ├── run.ts            <span class="cm"># 当前 run 事件流：delta 文本、工具卡片、审批请求</span>
+    │   └── config.ts         <span class="cm"># 模型、权限模式、记忆/技能摘要</span>
+    ├── <span class="em">components/</span>
+    │   ├── ChatPane.vue      <span class="cm"># 消息列表 + 输入框（Enter 发送 / Shift+Enter 换行）</span>
+    │   ├── MessageItem.vue   <span class="cm"># 用户/助手/工具消息；Markdown 渲染</span>
+    │   ├── ToolCard.vue      <span class="cm"># 工具调用折叠卡片（名称/参数摘要/耗时/结果预览）</span>
+    │   ├── ApprovalCard.vue  <span class="cm"># 审批面板：allow_once / allow_session / deny</span>
+    │   ├── SessionList.vue   <span class="cm"># 左侧会话列表（新建/切换/归档）</span>
+    │   ├── StatusBar.vue     <span class="cm"># 模型、tokens、权限模式、连接状态</span>
+    │   └── EventStream.vue   <span class="cm"># 可选：原始事件调试视图</span>
+    ├── <span class="em">views/</span>
+    │   ├── ChatView.vue      <span class="cm"># 聊天主页面</span>
+    │   ├── SessionsView.vue  <span class="cm"># 历史会话浏览 / 压缩点 / 导出</span>
+    │   ├── MemoryView.vue    <span class="cm"># MEMORY.md / USER.md / daily notes 只读查看 + 搜索</span>
+    │   ├── SkillsView.vue    <span class="cm"># 技能索引与正文预览</span>
+    │   ├── CronView.vue      <span class="cm"># 定时任务列表 / 最近运行</span>
+    │   └── SettingsView.vue  <span class="cm"># 模型、权限模式、配置只读/脱敏视图</span>
+    └── <span class="em">styles/</span>
+        └── tokens.css        <span class="cm"># 设计变量（配色、圆角、间距）</span>
+</div>
+
+    <h4>前后端契约（先定协议，再写两端）</h4>
+    <ul>
+      <li><strong>单一来源</strong>：<code>src/coloop/gateway/protocol.py</code> 定义帧模型；<code>frontend/src/api/protocol.ts</code> 手写镜像类型；在 <code>tests/</code> 加一个“协议字段快照”测试，字段变动会提醒同步。</li>
+      <li><strong>WS 流程</strong>：连接 → 发 <code>connect</code>（token）→ 收 <code>hello-ok</code> → 订阅/发送 <code>chat.send</code> → 收 <code>agent</code> 事件（assistant delta / tool start·end / lifecycle）→ 结束时 <code>lifecycle.end</code> 收最终文本；审批时收 <code>approval</code> 事件并回 <code>approval.respond</code>。</li>
+      <li><strong>状态机</strong>：<code>run store</code> 按事件更新 <code>idle → streaming → tool_running → awaiting_approval → streaming → done|error|aborted</code>，审批卡片只在 <code>awaiting_approval</code> 出现。</li>
+      <li><strong>断线重连</strong>：事件不重放（同 OpenClaw 约定）；重连后调用 <code>sessions.list</code> + <code>chat.history</code> 拉当前状态。</li>
+      <li><strong>鉴权</strong>：<code>coloop dashboard</code> 打印带一次性 token 的 URL（<code>?token=…</code> 存 sessionStorage），之后 WS 首帧携带；token 不入日志。</li>
+    </ul>
+
+    <h4>前端开发与构建流程</h4>
+    <pre><code><span class="c"># 开发（两个终端）</span>
+coloop gateway start                         <span class="c"># 后端 :18790</span>
+cd frontend &amp;&amp; pnpm install &amp;&amp; pnpm dev       <span class="c"># Vite :5173，/api 与 /ws 代理到 18790</span>
+
+<span class="c"># 构建（产物直接进 Python 包）</span>
+cd frontend &amp;&amp; pnpm build                    <span class="c"># → ../src/coloop/web/dist/</span>
+<span class="c"># 生产：Gateway 用 StaticFiles 托管 dist，同源无 CORS</span>
+
+<span class="c"># 质量门禁</span>
+pnpm typecheck   <span class="c"># vue-tsc --noEmit</span>
+pnpm test        <span class="c"># vitest run（stores 与组件单测）</span>
+pnpm lint</code></pre>
+    <p>前端单测重点：<code>ws.ts</code> 的 req/res 配对与事件分发（用 mock WebSocket）、<code>run</code> store 的状态机（喂事件序列断言状态与文本拼接）、<code>ApprovalCard</code> 的选项回调。<code>frontend/</code> 不随 Python 包发布源码，只发布 <code>dist/</code>；CI 里单独跑 <code>pnpm build</code> 并校验产物存在。</p>
+
+    <h3>11.3 后端实施顺序（按文件依赖，自底向上）</h3>
+    <table class="compact">
+      <tr><th style="width:40px">#</th><th>步骤</th><th>产出文件</th><th>测试</th><th>里程碑</th></tr>
+      <tr><td>1</td><td>项目骨架</td><td><code>pyproject.toml</code>、<code>src/coloop/__init__.py</code>、<code>__main__.py</code>、<code>paths.py</code>、<code>config.py</code></td><td><code>test_config.py</code>（默认值、TOML 读写、COLOOP_HOME 隔离）</td><td>M0</td></tr>
+      <tr><td>2</td><td>事件与错误模型</td><td><code>core/events.py</code>、<code>core/errors.py</code>、<code>core/budget.py</code></td><td><code>test_events.py</code>、<code>test_budget.py</code></td><td>M0</td></tr>
+      <tr><td>3</td><td>LLM 基础</td><td><code>llm/base.py</code>、<code>llm/tokens.py</code>、<code>llm/openai_compat.py</code>、<code>llm/router.py</code>；测试用 <code>FakeProvider</code> 先写</td><td><code>test_openai_compat.py</code>（SSE 解析夹具）、<code>test_router.py</code>（回退/重试/分类）</td><td>M0</td></tr>
+      <tr><td>4</td><td>工具框架</td><td><code>tools/base.py</code>、<code>registry.py</code>、<code>executor.py</code></td><td><code>test_registry.py</code>、<code>test_executor.py</code>（并发/顺序回填/超时/截断）</td><td>M0</td></tr>
+      <tr><td>5</td><td>首批工具</td><td><code>tools/builtin/files.py</code>、<code>shell.py</code>、<code>web.py</code></td><td>每个工具 happy + 边界（路径越界、超时、超大输出、SSRF）</td><td>M0</td></tr>
+      <tr><td>6</td><td>Prompt 与循环</td><td><code>core/prompt.py</code>、<code>core/context.py</code>、<code>core/loop.py</code></td><td><code>test_loop.py</code>（多轮 tool call、空回复重试、未知工具、abort）</td><td>M0</td></tr>
+      <tr><td>7</td><td>CLI 最小面</td><td><code>cli.py</code>、<code>tui/repl.py</code></td><td>CLI 冒烟（<code>coloop run</code> 用 FakeProvider）</td><td>M0</td></tr>
+      <tr><td>8</td><td>持久化</td><td><code>sessions/db.py</code>、<code>repo.py</code>、<code>keys.py</code>、<code>queue.py</code></td><td><code>test_repo.py</code>（迁移、FTS、级联、会话键、单飞锁）</td><td>M1</td></tr>
+      <tr><td>9</td><td>审批与安全</td><td><code>security/{policy,rules,sandbox}.py</code>、<code>tools/approval.py</code></td><td><code>test_rules.py</code>（每条硬红线/危险模式一例）、审批流/超时/熔断</td><td>M1</td></tr>
+      <tr><td>10</td><td>压缩</td><td><code>core/compaction.py</code>、<code>context.py</code> 完整实现</td><td>阈值触发、工具对不拆、原始保留可 FTS 搜</td><td>M1</td></tr>
+      <tr><td>11</td><td>更多 Provider 与命令</td><td><code>llm/anthropic.py</code>、<code>llm/ollama.py</code>；斜杠命令</td><td>夹具测试；<code>/model</code> <code>/usage</code> <code>/compact</code> <code>/resume</code></td><td>M1</td></tr>
+      <tr><td>12</td><td>记忆</td><td><code>memory/{store,index,recall,flush}.py</code>、<code>tools/builtin/memory_tool.py</code></td><td>解析/限额/打分公式/触发器/provenance 降级</td><td>M2</td></tr>
+      <tr><td>13</td><td>技能与会话检索</td><td><code>skills/{loader,render}.py</code>、<code>tools/builtin/{skills_tool,session_tool,agent_tools}.py</code></td><td>优先级合并、渐进披露、FTS 跨会话、todo/clarify</td><td>M2</td></tr>
+      <tr><td>14</td><td>Gateway 协议层</td><td><code>gateway/{protocol,auth,app,router,lifecycle}.py</code>、<code>channels/{base,console,webchat}.py</code></td><td>WS 集成测试：握手/鉴权/chat.send/事件/审批/队列</td><td>M3</td></tr>
+      <tr><td>15</td><td>前端工程</td><td><code>frontend/</code> 全部；<code>web/dist</code> 托管</td><td>vitest（ws 客户端、run store、ApprovalCard）+ <code>vue-tsc</code></td><td>M3</td></tr>
+      <tr><td>16</td><td>Cron 与子智能体</td><td><code>cron/{store,schedule,scheduler}.py</code>、<code>subagents/spawn.py</code>、<code>tools/builtin/cron_tool.py</code></td><td>next_run/时区/错过合并；深度/并发/预算隔离</td><td>M4</td></tr>
+      <tr><td>17</td><td>插件与通道</td><td><code>plugins/{api,loader,hooks}.py</code>、<code>channels/{telegram,webhook}.py</code></td><td>插件加载/钩子拦截；通道适配器夹具测试</td><td>M4</td></tr>
+      <tr><td>18</td><td>可观测与评测</td><td><code>observability/{tracer,redact,exporters/langfuse}.py</code>、<code>eval/</code>、<code>coloop trace/audit/eval</code></td><td>span 树、脱敏、Langfuse 不可达降级、eval 断言</td><td>M5</td></tr>
+      <tr><td>19</td><td>打磨</td><td>Docker 后端（可选）、MCP（可选）、<code>doctor</code>、文档与示例</td><td>全量回归 + 示例命令可复制运行</td><td>M5</td></tr>
+    </table>
+
+    <h3>11.4 分阶段执行计划</h3>
+    <div class="phase"><span class="dot"></span>
+      <h4>阶段 1 · M0 骨架（可运行）</h4>
+      <div class="meta">步骤 1–7 · 约 3,000 行 · 先写 FakeProvider 与 test_loop，再写 loop</div>
+      <ul>
+        <li>交付：<code>coloop init</code> / <code>coloop run</code> / <code>coloop chat</code>（内嵌模式）；OpenAI 兼容流式；4 个工具；事件渲染。</li>
+        <li>出口条件：pytest 全绿（≥ 30 例）；演示命令：<code>coloop run "列出当前目录 py 文件并统计行数"</code> 能真实调工具完成。</li>
+      </ul>
+    </div>
+    <div class="phase"><span class="dot"></span>
+      <h4>阶段 2 · M1 可靠（可管理）</h4>
+      <div class="meta">步骤 8–11 · 累计约 5,800 行</div>
+      <ul>
+        <li>交付：SQLite 持久化 + 压缩 + 审批 + Anthropic/Ollama + 斜杠命令。</li>
+        <li>出口条件：重启续聊；<code>rm -rf /</code> 被硬红线拒绝；80% 自动压缩后仍能答压缩前问题。</li>
+      </ul>
+    </div>
+    <div class="phase"><span class="dot"></span>
+      <h4>阶段 3 · M2 记忆与技能</h4>
+      <div class="meta">步骤 12–13 · 累计约 8,000 行</div>
+      <ul>
+        <li>交付：MEMORY/USER/daily + 索引 + 打分 + 触发器；provenance；SKILL.md 加载；session_search；todo/clarify。</li>
+        <li>出口条件：新会话自动带记忆；技能目录放置后索引可见并可调用。</li>
+      </ul>
+    </div>
+    <div class="phase"><span class="dot"></span>
+      <h4>阶段 4 · M3 Gateway + Vue 3 控制台</h4>
+      <div class="meta">步骤 14–15 · 累计约 10,500 行（后端 ~8,200 + 前端 ~1,500 TS/Vue + 构建产物）</div>
+      <ul>
+        <li>交付：<code>coloop gateway start</code>；CLI <code>--remote</code>；WS 协议；队列四模式；Vue 3 + TS 控制台（聊天/会话/记忆/技能/定时/设置页面，工具卡片与审批按钮）。</li>
+        <li>出口条件：两个客户端同会话收到同样事件流；错误 token 被拒；<code>pnpm typecheck</code> + <code>pnpm test</code> 通过；浏览器可完整完成一次带审批的对话。</li>
+      </ul>
+    </div>
+    <div class="phase"><span class="dot"></span>
+      <h4>阶段 5 · M4 常驻与扩展</h4>
+      <div class="meta">步骤 16–17 · 累计约 13,000 行</div>
+      <ul>
+        <li>交付：Cron + 投递；delegate_task；插件系统 + 钩子；Telegram / webhook 通道。</li>
+        <li>出口条件：每分钟 cron 自动执行并推送；示例插件注册工具后模型可用；子智能体深度/并发上限生效。</li>
+      </ul>
+    </div>
+    <div class="phase"><span class="dot"></span>
+      <h4>阶段 6 · M5 可观测、评测与打磨</h4>
+      <div class="meta">步骤 18–19 · 累计约 14,500 行（+ 前端约 1,500–2,000 行 TS/Vue）</div>
+      <ul>
+        <li>交付：本地 trace/audit/eval；Langfuse 可选导出；可选 Docker 后端与 MCP；doctor；文档示例。</li>
+        <li>出口条件：5.16 节 5 条验收全过；安全清单逐项有测试；5 个示例命令可复制运行。</li>
+      </ul>
+    </div>
+
+    <h3>11.5 测试与质量门禁</h3>
+    <table class="compact">
+      <tr><th>门禁</th><th>命令</th><th>要求</th></tr>
+      <tr><td>后端单测</td><td><code>pytest -q</code></td><td>全绿；核心模块行覆盖 ≥ 80%</td></tr>
+      <tr><td>后端类型/静态</td><td><code>ruff check</code> · <code>mypy src/coloop</code>（或 pyright）</td><td>无 error</td></tr>
+      <tr><td>前端类型</td><td><code>pnpm typecheck</code>（vue-tsc --noEmit）</td><td>无 error</td></tr>
+      <tr><td>前端单测</td><td><code>pnpm test</code>（vitest run）</td><td>全绿</td></tr>
+      <tr><td>前端构建</td><td><code>pnpm build</code></td><td>产物 <code>src/coloop/web/dist/index.html</code> 存在</td></tr>
+      <tr><td>协议一致性</td><td><code>pytest tests/test_protocol_snapshot.py</code></td><td>后端帧字段与 <code>protocol.ts</code> 快照一致</td></tr>
+      <tr><td>隔离守卫</td><td>所有测试用 tmp <code>COLOOP_HOME</code></td><td>禁止触达真实 <code>~/.coloop</code></td></tr>
+      <tr><td>端到端（可选）</td><td><code>pytest -m e2e</code>（有 key 才跑）</td><td>3 个真实 provider 冒烟用例</td></tr>
+    </table>
+
+    <h3>11.6 代码量修正（含前端）</h3>
+    <table class="compact">
+      <tr><th>部分</th><th>估算行数</th><th>说明</th></tr>
+      <tr><td>后端生产代码（Python）</td><td>≈ 14,000–15,000</td><td>同上一轮估算（含 observability 与 eval）</td></tr>
+      <tr><td>前端（Vue 3 + TS，<code>frontend/src</code>）</td><td>≈ 1,500–2,000</td><td>组件 ~12 个、store 4 个、视图 6 个、ws 客户端与协议类型</td></tr>
+      <tr><td>后端测试（pytest）</td><td>≈ 17,000–22,000</td><td>按 1.2–1.5 倍</td></tr>
+      <tr><td>前端测试（vitest）</td><td>≈ 400–600</td><td>ws 客户端、run store 状态机、ApprovalCard</td></tr>
+      <tr><td>示例 / 文档</td><td>≈ 1,000</td><td>—</td></tr>
+      <tr><td><b>总计</b></td><td><b>≈ 34,000–40,000</b></td><td>含前端；生产代码约 15.5k–17k</td></tr>
+    </table>
+
+    <h3>11.7 实施风险与应对</h3>
+    <table class="compact">
+      <tr><th style="width:200px">风险</th><th>应对</th></tr>
+      <tr><td>前后端协议漂移</td><td>协议快照测试 + 两端类型同名字段；改动 protocol.py 必须先改快照测试</td></tr>
+      <tr><td>Vite 代理 / WS 升级问题</td><td><code>vite.config.ts</code> 里 <code>/ws</code> 代理开 <code>ws: true</code>；开发文档写明两个终端启动顺序；生产同源托管避免 CORS</td></tr>
+      <tr><td>前端流式渲染性能</td><td>assistant delta 用 <code>requestAnimationFrame</code> 批量刷新；长消息列表虚拟滚动（或先限制渲染条数）</td></tr>
+      <tr><td>Python 包不含 Node</td><td>dist 产物提交/随 wheel 发布；<code>coloop dashboard</code> 启动时若 dist 不存在给出明确提示（<code>pnpm build</code>）</td></tr>
+      <tr><td>范围膨胀</td><td>每个阶段有出口条件；新能力先进插件，不进核心</td></tr>
+      <tr><td>模型流式差异</td><td>统一 LLMEvent 归一化 + 录制夹具单测；解析失败降级非流式一次</td></tr>
+    </table>
+
+    <div class="callout ok">
+      <strong>开工前需要你确认</strong>
+      ① 是否接受新增前端工具链依赖（Node 20+、pnpm、Vue 3、Vite、Pinia、vue-router、vitest）；② 前端 UI 用原生 CSS 变量还是 Element Plus（我默认原生 CSS，轻量且可控）；③ 是否按“M0 → M5 顺序、每阶段出口条件达标才进下一阶段”推进。
+    </div>
+  </section>
+
+  <footer>
+    Coloop 设计方案 v0.1 · 基于 hermes-agent-main 与 openclaw-main 源码分析 · 2026-12-24 · 待确认，未开始开发
+  </footer>
+
+</main>
+</div>
+</body>
+</html>

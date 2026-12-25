@@ -1,0 +1,87 @@
+"""Tool execution: parallel-safe batching, ordering, timeouts, truncation."""
+from __future__ import annotations
+
+import asyncio
+import inspect
+import json
+import time
+from typing import Any
+
+from pydantic import ValidationError
+
+from coloop.core.errors import ToolTimeout
+from coloop.tools.base import ToolContext, ToolResult
+from coloop.tools.registry import ToolRegistry
+
+_TRUNCATION_NOTE = "\n… [truncated]"
+
+
+class ToolExecutor:
+    def __init__(self, registry: ToolRegistry, default_timeout: float = 300.0, max_parallel: int = 8):
+        self.registry = registry
+        self.default_timeout = default_timeout
+        self.max_parallel = max_parallel
+
+    async def run_batch(self, calls: list[dict[str, Any]], ctx: ToolContext) -> list[ToolResult]:
+        """Execute a batch of tool calls, preserving call order in the results."""
+        results: list[ToolResult | None] = [None] * len(calls)
+        parallel_indices: list[int] = []
+
+        for i, call in enumerate(calls):
+            t = self.registry.get(call["name"])
+            if t is not None and t.spec.parallel_safe and not t.spec.interactive:
+                parallel_indices.append(i)
+            else:
+                results[i] = await self._run_one(call, ctx)
+
+        if parallel_indices:
+            sem = asyncio.Semaphore(self.max_parallel)
+
+            async def _guarded(i: int) -> None:
+                async with sem:
+                    results[i] = await self._run_one(calls[i], ctx)
+
+            await asyncio.gather(*[_guarded(i) for i in parallel_indices])
+
+        return [r for r in results if r is not None]
+
+    async def _run_one(self, call: dict[str, Any], ctx: ToolContext) -> ToolResult:
+        started = time.monotonic()
+        res = await self._run_one_inner(call, ctx)
+        res.duration_ms = int((time.monotonic() - started) * 1000)
+        return res
+
+    async def _run_one_inner(self, call: dict[str, Any], ctx: ToolContext) -> ToolResult:
+        call_id = str(call.get("id", ""))
+        name = call.get("name", "")
+        t = self.registry.get(name)
+        if t is None:
+            return ToolResult(call_id, False, f"unknown tool: {name}. Available: {', '.join(self.registry.names())}")
+
+        try:
+            args = t.spec.args_model.model_validate(call.get("arguments") or {})
+        except ValidationError as exc:
+            return ToolResult(call_id, False, f"invalid arguments: {exc}")
+
+        timeout = min(t.spec.timeout_s, self.default_timeout) if t.spec.timeout_s else self.default_timeout
+        try:
+            out = t(ctx, args)
+            if inspect.isawaitable(out):
+                out = await asyncio.wait_for(out, timeout=timeout)
+            else:
+                out = await asyncio.wait_for(asyncio.to_thread(lambda: out), timeout=timeout)  # pragma: no cover
+            content = out if isinstance(out, str) else json.dumps(out, ensure_ascii=False, default=str)
+            return ToolResult(call_id, True, _truncate(content, t.spec.max_result_chars))
+        except TimeoutError:
+            return ToolResult(call_id, False, f"tool timeout after {timeout:g}s: {name}")
+        except ToolTimeout as exc:
+            return ToolResult(call_id, False, f"tool timeout: {exc}")
+        except Exception as exc:  # noqa: BLE001 - tool errors are returned to the model
+            return ToolResult(call_id, False, f"error: {type(exc).__name__}: {exc}")
+
+
+def _truncate(content: str, limit: int) -> str:
+    if limit is None or len(content) <= limit:
+        return content
+    keep = max(0, limit - len(_TRUNCATION_NOTE))
+    return content[:keep] + _TRUNCATION_NOTE
