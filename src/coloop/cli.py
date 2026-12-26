@@ -8,6 +8,7 @@ from typing import Annotated
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 
 from coloop import __version__
 from coloop.config import ColoopConfig, load_config, save_config
@@ -17,9 +18,11 @@ from coloop.core.prompt import PromptBuilder
 from coloop.llm.base import Provider
 from coloop.llm.providers import ProviderConfigError, make_provider
 from coloop.llm.router import ModelRouter
+from coloop.memory.store import MemoryStore
 from coloop.paths import coloop_home
 from coloop.security.policy import PERMISSION_MODES, normalize_mode
 from coloop.sessions.repo import SessionStore, new_session_id
+from coloop.skills.loader import SkillRegistry
 from coloop.tools.approval import ALLOW_ONCE, ApprovalService
 from coloop.tools.builtin import register_all
 from coloop.tools.registry import ToolRegistry
@@ -61,8 +64,13 @@ def _build_loop(
         primary=(primary, _make_provider(primary)),
         fallback=[(m, _make_provider(m)) for m in cfg.model.fallback],
     )
+    home = coloop_home()
+    memory = (MemoryStore(home / "memory", cfg.memory.memory_chars, cfg.memory.user_chars)
+              if cfg.memory.enabled else None)
+    skills = SkillRegistry(workspace, home) if cfg.skills.enabled else None
     registry = ToolRegistry()
-    register_all(registry)
+    register_all(registry, memory=memory is not None, skills=skills is not None,
+                 workshop=cfg.skills.workshop, sessions=store is not None)
     loop = AgentLoop(
         router=router,
         registry=registry,
@@ -73,6 +81,8 @@ def _build_loop(
         approvals=approvals or ApprovalService(
             timeout_s=cfg.permissions.approval_timeout_s, allow=cfg.permissions.allow, store=store
         ),
+        memory=memory,
+        skills=skills,
     )
     return loop, primary
 
@@ -174,10 +184,10 @@ def run(
                 if printed:
                     console.print()
                     printed = False
-                console.print(f"[dim]⏺ {ev.name}  {ev.args_summary[:120]}[/dim]")
+                console.print(f"[dim]⏺ {escape(ev.name)}  {escape(ev.args_summary[:120])}[/dim]")
             elif isinstance(ev, ToolFinished):
                 status = "ok" if ev.ok else "failed"
-                preview = ev.result_preview.replace("\n", " ")[:120]
+                preview = escape(ev.result_preview.replace("\n", " ")[:120])
                 console.print(f"[{'dim' if ev.ok else 'red'}]  ↳ {status} ({ev.duration_ms}ms) {preview}[/]")
                 if not ev.ok and "non-interactive mode" in ev.result_preview and not hinted:
                     hinted = True
@@ -188,7 +198,7 @@ def run(
                     console.print(ev.text, markup=False, highlight=False)
             elif ev.kind in ("run_failed", "run_aborted"):
                 msg = getattr(ev, "error", getattr(ev, "reason", ""))
-                console.print(f"[red]{ev.kind}: {msg}[/red]")
+                console.print(f"[red]{ev.kind}: {escape(str(msg))}[/red]")
                 return 1
         return 0 if final_text else 1
 

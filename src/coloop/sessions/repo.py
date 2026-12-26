@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import threading
 import uuid
@@ -38,6 +39,21 @@ class SearchHit:
     seq: int
     role: str
     snippet: str
+    run_id: str | None = None
+    created_at: str = ""
+    title: str = ""
+
+
+def _snippet(text: str, terms: list[str], width: int = 160) -> str:
+    """A window of ``text`` around the first matched term, matches wrapped in « » (rare in real text)."""
+    flat = " ".join(text.split())
+    low = flat.lower()
+    pos = min((p for p in (low.find(t.lower()) for t in terms) if p >= 0), default=0)
+    start = max(0, pos - width // 3)
+    piece = flat[start:start + width]
+    for t in sorted(terms, key=len, reverse=True):
+        piece = re.sub(re.escape(t), lambda m: f"«{m.group(0)}»", piece, flags=re.IGNORECASE)
+    return ("…" if start else "") + piece + ("…" if start + width < len(flat) else "")
 
 
 def new_session_id() -> str:
@@ -188,24 +204,49 @@ class SessionStore:
         ).fetchall()
         return [json.loads(r[0]) for r in rows]
 
-    def search_messages(self, query: str, limit: int = 20, session_id: str | None = None) -> list[SearchHit]:
-        """Full-text search over raw transcripts (including compacted-away turns)."""
-        q = '"' + query.replace('"', '""') + '"'
-        sql = (
-            "SELECT m.session_id, m.seq, m.role, snippet(messages_fts, 0, '[', ']', '…', 12) AS snip"
-            " FROM messages_fts JOIN messages m ON m.id = messages_fts.rowid WHERE messages_fts MATCH ?"
-        )
-        params: list[Any] = [q]
-        if session_id:
-            sql += " AND m.session_id = ?"
-            params.append(session_id)
-        sql += " ORDER BY m.id DESC LIMIT ?"
+    def search_messages(
+        self, query: str, limit: int = 20, session_id: str | None = None, exclude_run_id: str | None = None,
+        exclude_session_id: str | None = None,
+    ) -> list[SearchHit]:
+        """Full-text search over raw transcripts (including compacted-away turns).
+
+        Terms are ANDed. Terms of 3+ chars use the FTS index (trigram); shorter ones (e.g. two-character
+        Chinese words, which trigram cannot match) fall back to a substring scan.
+        """
+        terms = [t for t in query.split() if t.strip()]
+        if not terms:
+            return []
+        fts = [t for t in terms if len(t) >= 3]
+        short = [t for t in terms if len(t) < 3]
+        sql = ("SELECT m.id, m.session_id, m.seq, m.role, m.run_id, m.created_at, m.content_json, s.title"
+               " FROM messages m JOIN sessions s ON s.id = m.session_id")
+        where: list[str] = []
+        params: list[Any] = []
+        if fts:
+            sql += " JOIN messages_fts f ON f.rowid = m.id"
+            where.append("messages_fts MATCH ?")
+            params.append(" AND ".join('"' + t.replace('"', '""') + '"' for t in fts))
+        for t in short:
+            where.append("m.content_json LIKE ? ESCAPE '\\'")
+            params.append("%" + t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+        where.append("m.role IN ('user', 'assistant', 'tool')")
+        for col, val, op in (("m.session_id", session_id, "="), ("m.run_id", exclude_run_id, "IS NOT"),
+                             ("m.session_id", exclude_session_id, "!=")):
+            if val:
+                where.append(f"{col} {op} ?")
+                params.append(val)
+        sql += " WHERE " + " AND ".join(where) + " ORDER BY m.id DESC LIMIT ?"
         params.append(limit)
         try:
             rows = self.conn.execute(sql, params).fetchall()
         except sqlite3.OperationalError:
             return []
-        return [SearchHit(r[0], r[1], r[2], r[3]) for r in rows]
+        hits = []
+        for r in rows:
+            text = message_text(json.loads(r["content_json"]))
+            hits.append(SearchHit(r["session_id"], r["seq"], r["role"], _snippet(text, terms), r["run_id"],
+                                  r["created_at"], r["title"] or ""))
+        return hits
 
     # ------------------------------------------------------------------ runs
     def start_run(self, run_id: str, session_id: str, model: str | None, prompt_hash: str | None = None) -> None:

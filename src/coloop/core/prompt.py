@@ -44,6 +44,8 @@ class PromptBuilder:
         self.session_id = session_id
         self.model = model
         self.extra_context = extra_context
+        self.memory_block = ""  # per-session snapshot, set by the agent loop
+        self.skills_block = ""
 
     def build(self) -> BuiltPrompt:
         stable = _STABLE
@@ -67,6 +69,10 @@ class PromptBuilder:
                     parts.append(f"# Project instructions ({name})\n{content[:12_000]}")
         if self.extra_context:
             parts.append(self.extra_context.strip())
+        if self.memory_block:
+            parts.append(self.memory_block.strip())
+        if self.skills_block:
+            parts.append(self.skills_block.strip())
         return "\n\n".join(parts)
 
     def _volatile_tier(self) -> str:

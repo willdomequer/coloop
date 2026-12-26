@@ -1,14 +1,34 @@
-"""Register all builtin tools into a registry."""
+"""Register builtin tools into a registry."""
 from __future__ import annotations
 
 from coloop.tools.registry import ToolRegistry
 
 
-def register_all(registry: ToolRegistry) -> None:
-    from coloop.tools.builtin import files, shell, web
+def register_all(
+    registry: ToolRegistry,
+    *,
+    memory: bool = False,
+    skills: bool = False,
+    workshop: bool = False,
+    sessions: bool = False,
+) -> None:
+    """Core tools always; memory / skills / session_search only when their backing service exists."""
+    from coloop.tools.builtin import agent, files, shell, web
 
-    registry.register(files.read_file)
-    registry.register(files.write_file)
-    registry.register(files.edit_file)
-    registry.register(shell.exec_tool)
-    registry.register(web.web_fetch)
+    for t in (files.read_file, files.write_file, files.edit_file, shell.exec_tool, web.web_fetch,
+              agent.todo, agent.clarify):
+        registry.register(t)
+    if memory:
+        from coloop.tools.builtin import memory as mem
+
+        for t in (mem.memory_read, mem.memory_write, mem.memory_search):
+            registry.register(t)
+    if skills:
+        from coloop.tools.builtin import skills as sk
+
+        registry.register(sk.skill_list)
+        registry.register(sk.skill_view)
+        if workshop:
+            registry.register(sk.skill_manage)
+    if sessions:
+        registry.register(agent.session_search)

@@ -30,6 +30,18 @@ class ContextConfig(BaseModel):
     protect_last_n: int = 20  # most recent messages never folded into a checkpoint
 
 
+class MemoryConfig(BaseModel):
+    enabled: bool = True
+    memory_chars: int = 8000  # MEMORY.md limit
+    user_chars: int = 4000  # USER.md limit
+    recall_max: int = 3  # trigger-matched entries attached per turn
+
+
+class SkillsConfig(BaseModel):
+    enabled: bool = True
+    workshop: bool = False  # allow skill_manage to create/patch skills in ~/.coloop/skills/learned
+
+
 class StorageConfig(BaseModel):
     enabled: bool = True
     fts_tokenizer: str = "trigram"
@@ -45,6 +57,8 @@ class ColoopConfig(BaseModel):
     agent: AgentConfig = Field(default_factory=AgentConfig)
     context: ContextConfig = Field(default_factory=ContextConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)
+    memory: MemoryConfig = Field(default_factory=MemoryConfig)
+    skills: SkillsConfig = Field(default_factory=SkillsConfig)
 
 
 def config_path() -> Path:

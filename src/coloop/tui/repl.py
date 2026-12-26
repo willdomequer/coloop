@@ -22,6 +22,7 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
+from prompt_toolkit import PromptSession
 from prompt_toolkit.application import Application
 from prompt_toolkit.buffer import Buffer
 from prompt_toolkit.completion import CompleteEvent, Completer
@@ -59,6 +60,7 @@ from coloop.llm.router import ModelRouter
 from coloop.paths import coloop_home
 from coloop.security.policy import PERMISSION_MODES, normalize_mode
 from coloop.tools.approval import ALLOW_ONCE, ALLOW_SESSION, DENY, ApprovalRequest
+from coloop.tools.builtin.agent import render_todos
 from coloop.tui.banner import print_banner
 from coloop.tui.keys import EscWatcher
 from coloop.tui.summary import build_exit_summary
@@ -74,6 +76,9 @@ SLASH_HELP = """输入 / 弹出命令菜单（↑↓ 选择，Tab/Enter 补全�
 /resume [会话ID前缀]        恢复历史会话（不带参数打开选择器）
 /compact [要求]             把较早的对话压缩成摘要，释放上下文（原始记录仍保存）
 /usage                     本会话 token 用量、上下文占用、压缩次数
+/memory                    查看长期记忆（USER.md / MEMORY.md / 每日笔记）及来源统计
+/memory forget <来源>       删除某一来源的全部记忆：untrusted · agent · owner
+/skills                    重新扫描并列出技能（新增技能从下一条消息起可用）
 /new                       开始新会话
 /help                      显示帮助
 /exit                      退出
@@ -238,6 +243,7 @@ class Repl:
         self.permission_mode = normalize_mode(loop.config.permissions.mode)
         if loop.approvals is not None:
             loop.approvals.handler = self._approve
+        loop.clarify_handler = self._clarify
         self.model = model
         self.agent_id = agent_id
         self.console = Console()
@@ -455,6 +461,96 @@ class Repl:
         self.console.print(f"  {label}")
         return answer
 
+    # ------------------------------------------------------------------ clarify
+    async def _clarify(self, question: str, options: list[str]) -> str | None:
+        """Answer a model's clarify() question; None when nobody can answer."""
+        self.console.print()
+        self.console.print(f"[bold {LIGHT_BLUE}]? {escape(question)}[/]")
+        if not self.interactive:
+            self.console.print("  [dim]（非交互终端，跳过）[/dim]")
+            return None
+        with self._esc.paused() if self._esc else contextlib.nullcontext():
+            answer: str | None
+            if options:
+                rows = [PickerRow(o) for o in options] + [PickerRow("其他…", "自己输入")]
+                idx = await build_picker_app("请选择", rows, initial=0, color_depth=_color_depth()).run_async()
+                if idx is None:
+                    answer = None
+                elif idx < len(options):
+                    answer = options[idx]
+                else:
+                    answer = await self._ask_text()
+            else:
+                answer = await self._ask_text()
+        if answer:
+            self.console.print(f"  [dim]→ {escape(answer)}[/dim]")
+        else:
+            self.console.print("  [dim]（未回答）[/dim]")
+        return answer
+
+    async def _ask_text(self) -> str | None:
+        session: PromptSession[str] = PromptSession(style=PROMPT_STYLE, color_depth=_color_depth())
+        try:
+            text = await session.prompt_async([("class:prompt", "  › ")])
+        except (EOFError, KeyboardInterrupt):
+            return None
+        return text.strip() or None
+
+    # ------------------------------------------------------------------ /memory /skills
+    def _cmd_memory(self, arg: str) -> None:
+        mem = self.loop.memory
+        if mem is None:
+            self.console.print("[yellow]记忆未启用（[memory] enabled = false）[/yellow]\n")
+            return
+        parts = arg.split()
+        if parts[:1] == ["forget"]:
+            origin = parts[1] if len(parts) > 1 else ""
+            if origin not in ("untrusted", "agent", "owner"):
+                self.console.print("[red]用法：/memory forget <untrusted|agent|owner>[/red]\n")
+                return
+            n = mem.forget(origin)
+            self._rc.memory_snapshot = None  # next turn sees the cleaned memory
+            self.console.print(f"已删除 {n} 条来源为 {origin} 的记忆\n")
+            return
+        self.console.print(f"[dim]记忆目录：{escape(str(mem.root))}[/dim]")
+        stats = mem.stats()
+        if not stats:
+            self.console.print("[dim]还没有任何记忆。告诉我“记住……”即可保存。[/dim]\n")
+            return
+        labels = {"user": "USER.md 用户画像", "memory": "MEMORY.md 长期知识", "daily": "daily/ 每日笔记"}
+        for target in ("user", "memory"):
+            entries = mem.entries(target)
+            if not entries:
+                continue
+            self.console.print(f"[bold {LIGHT_BLUE}]{labels[target]}[/]")
+            for e in entries:
+                tag = {"owner": "", "agent": " [dim]· agent[/dim]", "untrusted": " [yellow]· untrusted[/yellow]"}
+                self.console.print(f"  - {escape(e.content)}{tag.get(e.origin, '')}")
+        if "daily" in stats:
+            n = sum(stats["daily"].values())
+            self.console.print(f"[bold {LIGHT_BLUE}]{labels['daily']}[/] [dim]{n} 条（用 memory_search 检索）[/dim]")
+        totals = {o: sum(s.get(o, 0) for s in stats.values()) for o in ("owner", "agent", "untrusted")}
+        self.console.print(f"[dim]来源：owner {totals['owner']} · agent {totals['agent']} · "
+                           f"untrusted {totals['untrusted']}[/dim]\n")
+
+    def _cmd_skills(self) -> None:
+        reg = self.loop.skills
+        if reg is None:
+            self.console.print("[yellow]技能未启用（[skills] enabled = false）[/yellow]\n")
+            return
+        reg.scan(set(self.loop.registry.names()))
+        self._rc.skills_snapshot = None  # pick up changes from the next message
+        if not reg.skills:
+            self.console.print("[dim]没有技能。把含 SKILL.md 的目录放到 ~/.coloop/skills/ 或 <工作区>/.coloop/skills/[/dim]\n")
+        for s in reg.skills.values():
+            state = "" if s.available else f" [yellow](不可用：缺少工具 {', '.join(s.missing_tools)})[/yellow]"
+            self.console.print(f"  [bold]{escape(s.name)}[/bold] [dim]{s.source}[/dim]{state}  {escape(s.description)}")
+        for s in reg.shadowed:
+            self.console.print(f"  [dim]{escape(s.name)} ({s.source}) 被同名高优先级技能覆盖：{escape(str(s.path))}[/dim]")
+        for err in reg.errors:
+            self.console.print(f"  [red]加载失败：{escape(err)}[/red]")
+        self.console.print()
+
     # ------------------------------------------------------------------ /permissions
     async def _cmd_permissions(self, arg: str) -> None:
         parts = arg.split()
@@ -586,6 +682,7 @@ class Repl:
 
     async def _run_one(self, rc: RunContext, text: str, abort: asyncio.Event) -> None:
         printed_text = False
+        names: dict[str, str] = {}  # call_id -> tool name
         async for ev in self.loop.run(rc, text, abort=abort):
             if isinstance(ev, MessageDelta):
                 self.console.print(ev.text, end="", markup=False, highlight=False, soft_wrap=True)
@@ -594,7 +691,13 @@ class Repl:
                 if printed_text:
                     self.console.print()
                     printed_text = False
-                self.console.print(f"[dim]⏺ {escape(ev.name)}  {escape(ev.args_summary[:120])}[/dim]")
+                names[ev.call_id] = ev.name
+                args = "" if ev.name == "todo" else escape(ev.args_summary[:120])
+                self.console.print(f"[dim]⏺ {escape(ev.name)}  {args}[/dim]")
+            elif isinstance(ev, ToolFinished) and ev.ok and names.get(ev.call_id) == "todo":
+                for line in render_todos(rc.todos).splitlines():
+                    style = "dim" if line.startswith(("☑", "(")) else ""
+                    self.console.print(f"  [{style}]{escape(line)}[/{style}]" if style else f"  {escape(line)}")
             elif isinstance(ev, ToolFinished):
                 status = "ok" if ev.ok else "failed"
                 preview = escape(ev.result_preview.replace("\n", " ")[:120])
@@ -687,6 +790,12 @@ class Repl:
                 continue
             if text == "/usage":
                 self._cmd_usage()
+                continue
+            if text == "/memory" or text.startswith("/memory "):
+                self._cmd_memory(text[len("/memory"):])
+                continue
+            if text == "/skills":
+                self._cmd_skills()
                 continue
             if text in ("/new", "/reset"):
                 if self.loop.approvals is not None:

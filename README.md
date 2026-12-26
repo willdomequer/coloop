@@ -1,6 +1,6 @@
 # Coloop
 
-个人 AI 智能体运行时（Python 3.12+）。核心是一个异步 Agent Loop + 工具系统，目前处于 **M1 阶段**：单进程 CLI 可用，已具备 SQLite 会话持久化、危险命令审批与硬红线拦截、上下文 checkpoint 压缩、Anthropic/Ollama 适配和常用斜杠命令；后续里程碑将加入记忆、Gateway/Web 控制台（Vue 3 + TypeScript）、Cron、子智能体与可观测。
+个人 AI 智能体运行时（Python 3.12+）。核心是一个异步 Agent Loop + 工具系统，目前处于 **M2 阶段**：单进程 CLI 可用，已具备 SQLite 会话持久化、危险命令审批与硬红线拦截、上下文 checkpoint 压缩、Anthropic/Ollama 适配、跨会话长期记忆（带来源标记）、Skills、历史会话检索、任务清单与向用户提问；后续里程碑将加入 Gateway/Web 控制台（Vue 3 + TypeScript）、Cron、子智能体与可观测。
 
 ![](docs/coloop-cli.png)
 
@@ -69,6 +69,16 @@ protect_last_n = 20        # 最近 N 条消息永不压缩
 [storage]
 enabled = true
 fts_tokenizer = "trigram"  # 全文检索分词，trigram 支持中文
+
+[memory]
+enabled = true
+memory_chars = 8000        # MEMORY.md 上限
+user_chars = 4000          # USER.md 上限
+recall_max = 3             # 每轮按触发词附带的记忆条数上限
+
+[skills]
+enabled = true
+workshop = false           # 允许 agent 用 skill_manage 在 ~/.coloop/skills/learned 创建/修改技能
 ```
 
 ## 命令
@@ -102,6 +112,9 @@ fts_tokenizer = "trigram"  # 全文检索分词，trigram 支持中文
 | `/resume [会话ID前缀]` | 恢复历史会话（选择器列出最近 20 个），恢复转录、压缩摘要与用量 |
 | `/compact [要求]` | 立即把较早的对话压缩成摘要，可附加要求，如 `/compact 保留所有文件路径` |
 | `/usage` | 本会话运行次数、轮次、token 用量、上下文占用与压缩次数 |
+| `/memory` | 查看长期记忆（USER.md / MEMORY.md / 每日笔记数）与来源统计 |
+| `/memory forget <untrusted\|agent\|owner>` | 删除某一来源的全部记忆 |
+| `/skills` | 重新扫描并列出技能（含来源、不可用原因、被覆盖的同名技能） |
 | `/new` | 开始新会话（旧会话仍保存，可 `/resume`） |
 | `/help` · `/exit` | 帮助 · 退出 |
 
@@ -148,6 +161,53 @@ or resume last session: coloop chat -c
 
 所有工具调用、审批结果、策略拒绝都写入审计账本（`coloop audit` 查看），只记录动作和规则，不记录命令或文件内容。
 
+## 长期记忆
+
+记忆是 `~/.coloop/memory/` 下人类可读的 Markdown 文件，可以直接编辑（按修改时间自动重新读取）：
+
+| 文件 | 内容 | 何时给模型 |
+|---|---|---|
+| `USER.md` | 你的偏好与画像（≤ 4000 字符） | 每个会话开始时注入系统提示 |
+| `MEMORY.md` | 项目事实、决定、环境信息（≤ 8000 字符） | 每个会话开始时注入系统提示 |
+| `daily/YYYY-MM-DD.md` | 当天的工作笔记 | 不注入，模型用 `memory_search` 检索 |
+
+- 对它说“记住……”，模型会调用 `memory_write` 保存；**下一个会话**自动带上（同一会话内注入的快照保持不变，利于提示缓存；压缩后刷新）。
+- 每条记忆是一行列表项，元数据写在行尾的 HTML 注释里：
+
+  ```
+  - 偏好黑色主题（dark theme） <!-- origin: owner --> <!-- importance: 7 --> <!-- trigger: 主题, theme --> <!-- created: 2026-12-26 -->
+  ```
+- **来源（provenance）由运行时决定，不由文本决定**：`owner` = 你亲口说的；`agent` = 模型推断；`untrusted` = 本轮用过网络工具（如 `web_fetch`）后写入的。`untrusted` 条目在提示里标注「（来源：不可信内容）」、检索降权，不会被当作指令。内容里的 `<!-- -->` 会被剥掉，无法伪造来源。
+- 文件满了会拒绝写入，并要求模型先合并或删除旧条目。
+- 触发词：你的消息命中某条记忆的 trigger 时（英文整词、中文子串），该条会作为隐藏上下文附在本轮消息后（每轮最多 3 条，只附加未在快照里的条目，不写入对话记录）。
+- `memory_search` 打分 = BM25 相关度（中文按二字切词）× 时效（30 天半衰期）× 重要度/5，`untrusted` ×0.5。
+
+## Skills
+
+技能是一个含 `SKILL.md` 的目录（可带 `scripts/`、`references/`）：
+
+```markdown
+---
+name: commit-msg
+description: 按团队规范撰写 git 提交信息。用户要求写 commit message 时使用。
+requires_tools: [exec]     # 可选：缺少这些工具时隐藏该技能
+---
+# 正文：步骤、规范、示例……
+```
+
+- 加载位置（优先级从高到低，同名高优先级覆盖低优先级）：`<工作区>/.coloop/skills/`、`<工作区>/skills/` → `~/.coloop/skills/` → `~/.coloop/skills/learned/` → 内置（目前有 `write-skill`，说明如何写技能）。
+- 渐进披露：系统提示里只放 `- 名称: 描述` 索引；模型需要时调用 `skill_view(name)` 读全文，`skill_view(name, file=...)` 读附带文件。
+- 新放进去的技能从**下一个会话**生效；在 chat 里输入 `/skills` 可立即重新扫描。
+- `skill_manage`（创建/修改/删除 learned 技能，每次变更留历史版本）默认关闭，需在配置里设 `[skills] workshop = true`；本轮用过网络工具时拒绝创建/修改。
+
+## 其他 agent 工具
+
+| 工具 | 说明 |
+|---|---|
+| `session_search` | 检索所有历史会话的原始记录（含已被压缩的部分）；多个关键词同时命中；自动排除当前这条提问 |
+| `todo` | 多步任务的清单，chat 中显示为 ☐ / ◐ / ☑ |
+| `clarify` | 向你提问并等待回答（有选项时弹选择器，可选“其他…”自己输入）；`coloop run` 非交互时让模型自行假设并说明 |
+
 ## 会话持久化与上下文压缩
 
 - 每条消息（含工具调用与结果）实时写入 `~/.coloop/state.db`（SQLite，WAL）。进程崩溃最多丢失正在进行的那一轮。
@@ -188,7 +248,7 @@ or resume last session: coloop chat -c
 
 > 若你的网关与 Python 的 TLS 栈不兼容（表现为 `[SSL] record layer failure`，而 `curl` 可正常访问），Provider 会自动回退用系统 `curl --http1.1` 发流式请求，无需额外配置。回退链写在配置 `model.fallback`（M0 已支持 router 回退，CLI 读取该字段）。
 
-## 内置工具
+## 内置工具（文件 / 命令 / 网络）
 
 | 工具 | 能力 | 说明 |
 |---|---|---|
@@ -209,14 +269,15 @@ or resume last session: coloop chat -c
 ├── coloop.toml   # 配置
 ├── state.db      # 会话、消息（含全文索引）、运行记录、压缩摘要、审计账本
 ├── history       # chat 输入历史（prompt_toolkit）
-└── memory/       # 预留（M2）
+├── memory/       # USER.md、MEMORY.md、daily/YYYY-MM-DD.md
+└── skills/       # 个人技能；learned/ 为 skill_manage 写入（含 .history 版本）
 ```
 
 ## 开发
 
 ```bash
 uv sync
-uv run pytest -q              # 293 项测试（全离线，FakeProvider + mock HTTP；自动隔离 COLOOP_HOME）
+uv run pytest -q              # 335 项测试（全离线，FakeProvider + mock HTTP；自动隔离 COLOOP_HOME）
 uv run ruff check src tests
 uv run coloop --help
 ```
@@ -229,20 +290,24 @@ src/coloop/
 ├── config.py paths.py
 ├── core/             # loop, events, errors, budget, prompt, context, compaction
 ├── llm/              # base(FakeProvider), openai_compat, anthropic, ollama, providers, router, tokens
+├── memory/           # store（MEMORY/USER/daily、来源、检索、触发词）
+├── skills/           # loader（SKILL.md、多来源优先级）, builtin/
 ├── security/         # rules（命令分析）, policy（模式 × 能力 → 允许/拒绝/询问）
 ├── sessions/         # db（schema + 迁移）, repo（SessionStore）
-├── tools/            # base(@tool), registry, executor, approval, builtin/{files,shell,web}
+├── tools/            # base(@tool), registry, executor, approval, builtin/{files,shell,web,memory,skills,agent}
 └── tui/              # repl, banner, widgets（命令菜单 / 选择器）
 tests/                # pytest，FakeProvider 驱动，无网络
 ```
 
 新增工具：用 `@tool(name=..., description=..., capability="read|write|exec|network")` 装饰 `async def fn(ctx: ToolContext, args: BaseModel) -> str`，然后在 `tools/builtin/__init__.py` 的 `register_all()` 里 `registry.register(fn)`。
 
-## 当前阶段与限制（M1）
+## 当前阶段与限制（M2）
 
 - 规则引擎只管“写/删/提权”类危险；`exec` **读取**工作区外的文件（如 `cat ~/.zshrc`）在 `auto` 模式下不拦截。需要更严格时用 `ask` 模式。
 - 规则是静态模式匹配，不是沙箱：脚本内部的危险操作（如 `python cleanup.py` 里删文件）无法识别。
-- 尚无长期记忆、技能、`session_search` 工具（M2）；无 Gateway / Web 控制台（M3）。
+- “不可信”只按本轮是否调用了 network 能力的工具判断；用 `exec` 跑 `curl` 取回的内容不会被识别为网络来源。
+- 记忆检索是关键词打分，没有向量语义检索；“回溯词触发的 LLM 检索”留到后续阶段。
+- 无 Gateway / Web 控制台（M3）。
 - `web_fetch` 为简单 HTML 转文本，无 JS 渲染。
 
 ## 许可证

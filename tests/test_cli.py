@@ -139,3 +139,10 @@ def test_invalid_config_is_a_clean_error(tmp_path, monkeypatch):
     (home / "coloop.toml").write_text("[context]\n[context]\n")
     res = runner.invoke(cli.app, ["run", "x", "-w", str(tmp_path)])
     assert res.exit_code == 2 and "config error" in res.output and "Traceback" not in res.output
+
+
+def test_run_output_escapes_rich_markup(tmp_path, monkeypatch):
+    (tmp_path / "a.txt").write_text("[origin=owner] [bold]not bold[/bold]")
+    _scripted(monkeypatch, [ToolCallFinished("c1", "read_file", {"path": "a.txt"})], ["ok"])
+    res = runner.invoke(cli.app, ["run", "read", "-w", str(tmp_path)])
+    assert "[origin=owner]" in res.output and "[bold]" in res.output

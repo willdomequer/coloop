@@ -154,7 +154,7 @@ def _complete(text):
 def test_slash_lists_all_commands_with_descriptions():
     out = _complete("/")
     assert [t for t, _ in out] == [
-        "/model", "/permissions", "/resume", "/compact", "/usage", "/new", "/help", "/exit"]
+        "/model", "/permissions", "/resume", "/compact", "/usage", "/memory", "/skills", "/new", "/help", "/exit"]
     assert dict(out)["/model"] == "查看或切换模型"
 
 

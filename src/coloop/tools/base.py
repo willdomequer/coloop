@@ -9,7 +9,8 @@ from typing import Any, Literal, get_type_hints
 
 from pydantic import BaseModel
 
-Capability = Literal["read", "write", "exec", "network", "external"]
+# agent: agent-level state (memory, todo, skills, clarify) — not workspace side effects
+Capability = Literal["read", "write", "exec", "network", "external", "agent"]
 
 
 @dataclass(slots=True)

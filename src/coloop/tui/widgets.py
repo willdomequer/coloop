@@ -23,6 +23,8 @@ SLASH_COMMANDS: dict[str, str] = {
     "/resume": "恢复历史会话",
     "/compact": "压缩上下文（可附加要求）",
     "/usage": "本会话用量与上下文占用",
+    "/memory": "查看长期记忆（forget <来源> 清理）",
+    "/skills": "列出技能并重新扫描",
     "/new": "开始新会话",
     "/help": "显示帮助",
     "/exit": "退出",
