@@ -1,7 +1,12 @@
-"""AgentLoop: async event generator driving model ↔ tool turns."""
+"""AgentLoop: async event generator driving model ↔ tool turns.
+
+M1 additions: transcript/run persistence (SessionStore), approval-gated tools, and
+checkpoint compaction (auto at a window threshold, on ContextOverflow, or via /compact).
+"""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import time
 import uuid
@@ -12,9 +17,11 @@ from typing import Any
 
 from coloop.config import ColoopConfig
 from coloop.core.budget import IterationBudget
-from coloop.core.context import fit_messages
+from coloop.core.compaction import Checkpoint, CheckpointCompactor, checkpoint_block
+from coloop.core.context import estimate_messages_tokens, fit_messages
 from coloop.core.errors import AbortedError, AuthError, ContextOverflowError, RetryableError
 from coloop.core.events import (
+    ContextCompacted,
     MessageDelta,
     ReasoningDelta,
     RunAborted,
@@ -26,9 +33,11 @@ from coloop.core.events import (
     ToolStarted,
 )
 from coloop.core.prompt import PromptBuilder
+from coloop.core.usage import MeteredRouter, UsageMeter
 from coloop.llm.base import ChatRequest, StreamEnd, TextDelta, ToolCallFinished, Usage
 from coloop.llm.router import ModelRouter
 from coloop.llm.tokens import model_window
+from coloop.tools.approval import ApprovalService
 from coloop.tools.base import ToolContext
 from coloop.tools.executor import ToolExecutor
 from coloop.tools.registry import ToolRegistry
@@ -37,6 +46,7 @@ _EMPTY_REPLY_NUDGE = (
     "Your previous reply was empty. Based on the conversation and any tool results above, "
     "answer the user now. Do not repeat tool calls."
 )
+_TERMINAL = (RunFinished, RunFailed, RunAborted)
 
 
 @dataclass
@@ -50,6 +60,12 @@ class RunContext:
     model_override: str | None = None
     history: list[dict[str, Any]] = field(default_factory=list)
     recorder: Any = None  # optional: .append(session_id, message_dict)
+    checkpoint: Checkpoint | None = None
+    totals: dict[str, int] = field(
+        default_factory=lambda: {"runs": 0, "turns": 0, "input_tokens": 0, "output_tokens": 0, "compactions": 0}
+    )
+    last_input_tokens: int = 0  # provider-reported size of the latest request
+    token_scale: float = 1.0  # provider-reported / estimated tokens, learned from usage
 
 
 class AgentLoop:
@@ -61,26 +77,74 @@ class AgentLoop:
         prompt_builder: PromptBuilder | None = None,
         config: ColoopConfig | None = None,
         executor: ToolExecutor | None = None,
+        store: Any = None,
+        approvals: ApprovalService | None = None,
+        compactor: CheckpointCompactor | None = None,
     ):
         self.router = router
         self.registry = registry
         self.workspace = workspace
         self.prompt_builder = prompt_builder or PromptBuilder(workspace=workspace)
         self.config = config or ColoopConfig()
-        self.executor = executor or ToolExecutor(registry)
+        self.store = store
+        self.approvals = approvals
+        if approvals is not None and approvals.store is None:
+            approvals.store = store
+        self.executor = executor or ToolExecutor(registry, approvals=approvals)
+        self.compactor = compactor or CheckpointCompactor(protect_last_n=self.config.context.protect_last_n)
+        self.meter = UsageMeter()  # process-wide: API time, tokens per model, code changes
+        self._metered = MeteredRouter(lambda: self.router, self.meter)
 
     # ------------------------------------------------------------------ helpers
     def _record(self, rc: RunContext, msg: dict[str, Any]) -> None:
         rc.history.append(msg)
         if rc.recorder is not None:
             rc.recorder.append(rc.session_id, msg)
+        if self.store is not None:
+            self.store.append(rc.session_id, msg, run_id=rc.run_id or None)
+
+    def model_spec(self, rc: RunContext) -> str:
+        return rc.model_override or self.config.model.primary
 
     def _model(self, rc: RunContext) -> str:
-        spec = rc.model_override or self.config.model.primary
+        spec = self.model_spec(rc)
         return spec.split(":", 1)[1] if ":" in spec else spec
 
+    def window(self, rc: RunContext) -> int:
+        return self.config.context.window or model_window(self._model(rc))
+
+    def build_view(self, rc: RunContext) -> list[dict[str, Any]]:
+        """System prompt (+ checkpoint summary) followed by the uncovered part of the history."""
+        self.prompt_builder.model = self.model_spec(rc)  # so /model switches are visible to the model
+        self.prompt_builder.session_id = rc.session_id
+        system = self.prompt_builder.build().text
+        block = checkpoint_block(rc.checkpoint)
+        if block:
+            system = f"{system}\n\n{block}"
+        start = rc.checkpoint.covered if rc.checkpoint else 0
+        return [{"role": "system", "content": system}, *rc.history[start:]]
+
+    def context_tokens(self, rc: RunContext) -> int:
+        """Estimated size of the next request, calibrated by real usage when available."""
+        return int(estimate_messages_tokens(self.build_view(rc)) * rc.token_scale)
+
+    async def compact(
+        self, rc: RunContext, guidance: str | None = None, protect_last_n: int | None = None
+    ) -> Checkpoint | None:
+        """Fold older turns into a checkpoint (shared by auto-compaction and /compact)."""
+        cp = await self.compactor.compact(
+            self._metered, self._model(rc), rc.history, rc.checkpoint, guidance, protect_last_n, self.window(rc)
+        )
+        if cp is None:
+            return None
+        rc.checkpoint = cp
+        rc.totals["compactions"] += 1
+        if self.store is not None:
+            self.store.add_compaction(rc.session_id, cp.covered, cp.summary, cp.tokens_before, cp.tokens_after)
+        return cp
+
     async def _stream_with_abort(self, req: ChatRequest, abort: asyncio.Event | None):
-        agen = self.router.stream(req).__aiter__()
+        agen = self._metered.stream(req).__aiter__()
         while True:
             if abort is not None and abort.is_set():
                 raise AbortedError("aborted")
@@ -111,48 +175,67 @@ class AgentLoop:
     ) -> AsyncIterator[RunEvent]:
         rid = rc.run_id or uuid.uuid4().hex
         rc.run_id = rid
-        yield RunStarted(run_id=rid, session_id=rc.session_id)
+        usage = {"input_tokens": 0, "output_tokens": 0, "turns": 0}
+        if self.store is not None:
+            self.store.ensure_session(rc.session_id, workspace=rc.workspace, title=_title(user_input),
+                                      agent_id=rc.agent_id)
+            self.store.start_run(rid, rc.session_id, self.model_spec(rc), self.prompt_builder.build().hashes["stable"])
+        final: RunEvent | None = None
+        try:
+            async for ev in self._run(rc, rid, user_input, abort, usage):
+                if isinstance(ev, _TERMINAL):
+                    final = ev
+                yield ev
+        finally:
+            rc.totals["runs"] += 1
+            for k in ("turns", "input_tokens", "output_tokens"):
+                rc.totals[k] += usage[k]
+            if self.store is not None:
+                status = {RunFinished: "ok", RunFailed: "error"}.get(type(final), "aborted")
+                error = getattr(final, "error", None)
+                self.store.finish_run(rid, status, usage["input_tokens"], usage["output_tokens"], usage["turns"], error)
+            rc.run_id = ""  # the next run in this session gets a fresh id
 
+    async def _run(
+        self, rc: RunContext, rid: str, user_input: str, abort: asyncio.Event | None, usage: dict[str, int]
+    ) -> AsyncIterator[RunEvent]:
+        yield RunStarted(run_id=rid, session_id=rc.session_id)
         self._record(rc, {"role": "user", "content": user_input})
 
         max_turns = rc.max_turns if rc.max_turns is not None else self.config.agent.max_turns
         budget = IterationBudget(max_turns)
-        turns = 0
-        input_tokens = 0
-        output_tokens = 0
+        nudged = False
         model = self._model(rc)
-        window = model_window(model)
+        window = self.window(rc)
+        reserve = min(2048, window // 4)
+        # compact before the last-resort trim would ever drop messages
+        compact_at = min(self.config.context.compact_threshold * window, window - reserve)
 
         while True:
             if budget.exhausted:
                 yield RunFinished(
                     run_id=rid,
-                    text=f"(iteration budget exhausted after {turns} turns; work may be incomplete)",
-                    usage={"input_tokens": input_tokens, "output_tokens": output_tokens, "turns": turns},
+                    text=f"(iteration budget exhausted after {usage['turns']} turns; work may be incomplete)",
+                    usage=dict(usage),
                 )
                 return
             budget.consume()
-            turns += 1
+            usage["turns"] += 1
 
-            # current model goes into the volatile tier so /model switches are visible to the model
-            self.prompt_builder.model = rc.model_override or self.config.model.primary
-            self.prompt_builder.session_id = rc.session_id
-            system = self.prompt_builder.build().text
-            messages = fit_messages(
-                [{"role": "system", "content": system}, *rc.history], window=window
-            )
-            req = ChatRequest(
-                model=model,
-                messages=messages,
-                tools=self.registry.schemas() or None,
-                temperature=self.config.model.temperature,
-                max_tokens=self.config.model.max_tokens,
-            )
+            messages = self.build_view(rc)
+            estimate = estimate_messages_tokens(messages)
+            if estimate * max(1.0, rc.token_scale) >= compact_at:
+                cp = await self._safe_compact(rc)
+                if cp is not None:
+                    yield ContextCompacted(run_id=rid, before_tokens=cp.tokens_before, after_tokens=cp.tokens_after)
+                    messages = self.build_view(rc)
+                    estimate = estimate_messages_tokens(messages)
+            messages = fit_messages(messages, window=window, reserve=reserve)  # last resort if compaction failed
 
             text_parts: list[str] = []
             tool_calls: list[ToolCallFinished] = []
             try:
-                async for ev in self._stream_with_abort(req, abort):
+                async for ev in self._stream_with_abort(self._request(model, messages), abort):
                     if isinstance(ev, TextDelta):
                         text_parts.append(ev.text)
                         yield MessageDelta(run_id=rid, text=ev.text)
@@ -161,17 +244,29 @@ class AgentLoop:
                     elif isinstance(ev, ToolCallFinished):
                         tool_calls.append(ev)
                     elif isinstance(ev, Usage):
-                        input_tokens += ev.input_tokens
-                        output_tokens += ev.output_tokens
+                        usage["input_tokens"] += ev.input_tokens
+                        usage["output_tokens"] += ev.output_tokens
+                        if ev.input_tokens:
+                            rc.last_input_tokens = ev.input_tokens
+                            # learn how far off the estimate is (includes tool schemas); clamp outliers
+                            rc.token_scale = min(4.0, max(0.5, ev.input_tokens / max(1, estimate)))
                     elif isinstance(ev, StreamEnd):
                         pass
             except AbortedError:
+                partial = "".join(text_parts)
+                if partial.strip():  # keep what the user already saw, so the next turn has context
+                    self._record(rc, {"role": "assistant", "content": partial + "\n\n[interrupted by user]"})
                 yield RunAborted(run_id=rid, reason="aborted")
                 return
             except AuthError as exc:
                 yield RunFailed(run_id=rid, error=f"authentication error: {exc}", retryable=False)
                 return
             except ContextOverflowError as exc:
+                if not text_parts and not tool_calls:
+                    cp = await self._safe_compact(rc, protect_last_n=4)
+                    if cp is not None:  # compact once and retry this turn
+                        yield ContextCompacted(run_id=rid, before_tokens=cp.tokens_before, after_tokens=cp.tokens_after)
+                        continue
                 yield RunFailed(run_id=rid, error=f"context overflow: {exc}", retryable=False)
                 return
             except RetryableError as exc:
@@ -184,7 +279,7 @@ class AgentLoop:
             text = "".join(text_parts)
 
             if tool_calls:
-                assistant_msg: dict[str, Any] = {
+                self._record(rc, {
                     "role": "assistant",
                     "content": text or None,
                     "tool_calls": [
@@ -195,16 +290,15 @@ class AgentLoop:
                         }
                         for tc in tool_calls
                     ],
-                }
-                self._record(rc, assistant_msg)
-
+                })
                 tctx = ToolContext(
                     run_id=rid,
                     session_id=rc.session_id,
                     agent_id=rc.agent_id,
                     workspace=rc.workspace,
-                    permission_mode=rc.permission_mode,
+                    permission_mode=rc.permission_mode,  # frozen for this run; never read from env
                     abort=abort,
+                    extra={"meter": self.meter},
                 )
                 calls = [{"id": tc.id, "name": tc.name, "arguments": tc.arguments} for tc in tool_calls]
                 for tc in tool_calls:
@@ -215,10 +309,20 @@ class AgentLoop:
                         args_summary=json.dumps(tc.arguments, ensure_ascii=False, default=str)[:200],
                     )
                 started = time.monotonic()
-                results = await self.executor.run_batch(calls, tctx)
+                results = await self._run_tools(calls, tctx, abort)
                 elapsed_ms = int((time.monotonic() - started) * 1000)
+                if results is None:  # interrupted while tools were running
+                    for tc in tool_calls:
+                        self._record(rc, {"role": "tool", "tool_call_id": tc.id, "content": "aborted by user"})
+                        yield ToolFinished(run_id=rid, call_id=tc.id, ok=False, result_preview="aborted by user",
+                                           duration_ms=elapsed_ms)
+                    yield RunAborted(run_id=rid, reason="aborted")
+                    return
                 for tc, res in zip(tool_calls, results):
                     self._record(rc, {"role": "tool", "tool_call_id": tc.id, "content": res.content})
+                    if self.store is not None:
+                        self.store.audit("tool_call", session_id=rc.session_id, run_id=rid, tool=tc.name,
+                                         verdict="ok" if res.ok else "error")
                     yield ToolFinished(
                         run_id=rid,
                         call_id=res.call_id,
@@ -229,17 +333,62 @@ class AgentLoop:
                 continue
 
             if not text.strip():
-                if turns < (budget.max_turns or 10**9) and not getattr(rc, "_nudged", False):
-                    rc._nudged = True  # type: ignore[attr-defined]
+                if not nudged and not budget.exhausted:
+                    nudged = True
                     self._record(rc, {"role": "user", "content": _EMPTY_REPLY_NUDGE})
                     continue
                 yield RunFailed(run_id=rid, error="empty reply from model", retryable=False)
                 return
 
             self._record(rc, {"role": "assistant", "content": text})
-            yield RunFinished(
-                run_id=rid,
-                text=text,
-                usage={"input_tokens": input_tokens, "output_tokens": output_tokens, "turns": turns},
-            )
+            yield RunFinished(run_id=rid, text=text, usage=dict(usage))
             return
+
+    async def _run_tools(self, calls: list[dict[str, Any]], tctx: ToolContext, abort: asyncio.Event | None):
+        """Run a tool batch; returns None (after cancelling the batch) if ``abort`` fires first."""
+        if abort is None:
+            return await self.executor.run_batch(calls, tctx)
+        if abort.is_set():
+            return None
+        batch = asyncio.ensure_future(self.executor.run_batch(calls, tctx))
+        waiter = asyncio.ensure_future(abort.wait())
+        done, _ = await asyncio.wait({batch, waiter}, return_when=asyncio.FIRST_COMPLETED)
+        waiter.cancel()
+        if batch in done:
+            return batch.result()
+        batch.cancel()  # tools clean up on cancellation (exec kills its process group)
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await batch
+        return None
+
+    def _request(self, model: str, messages: list[dict[str, Any]]) -> ChatRequest:
+        return ChatRequest(
+            model=model,
+            messages=messages,
+            tools=self.registry.schemas() or None,
+            temperature=self.config.model.temperature,
+            max_tokens=self.config.model.max_tokens,
+        )
+
+    async def _safe_compact(self, rc: RunContext, protect_last_n: int | None = None) -> Checkpoint | None:
+        """Compaction failures must never kill the run; the trim fallback still applies."""
+        try:
+            return await self.compact(rc, protect_last_n=protect_last_n)
+        except Exception:  # noqa: BLE001
+            return None
+
+
+def restore_session(store: Any, rc: RunContext) -> RunContext:
+    """Load ``rc.session_id`` from the store: transcript, latest checkpoint and usage totals."""
+    rc.history.extend(store.load_messages(rc.session_id))
+    cp = store.latest_compaction(rc.session_id)
+    if cp is not None:
+        rc.checkpoint = Checkpoint(cp.coverage_to_seq, cp.summary, cp.tokens_before or 0, cp.tokens_after or 0)
+    rc.totals.update(store.session_usage(rc.session_id))
+    rc.totals["compactions"] = store.compaction_count(rc.session_id)
+    return rc
+
+
+def _title(text: str, limit: int = 60) -> str:
+    one_line = " ".join(text.split())
+    return one_line if len(one_line) <= limit else one_line[: limit - 1] + "…"

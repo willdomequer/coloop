@@ -37,8 +37,8 @@ LOGO = """\
 
 TIPS = (
     "在工作区放一个 AGENTS.md 写项目约定，Coloop 会自动读取",
-    "/model 切换模型 · /new 新会话 · /help 帮助 · ↑↓ 翻历史 · Ctrl+D 退出",
-    "当前为 M0：写文件和执行命令不经审批，建议在测试目录中使用",
+    "/model 切换模型 · /resume 恢复会话 · /compact 压缩上下文 · /help 帮助",
+    "危险命令需你确认（/permissions 切换模式）· 对话自动保存，chat -c 继续上次",
 )
 
 NARROW_WIDTH = 72  # below this the logo column is dropped

@@ -22,11 +22,20 @@ MODEL_WINDOWS: dict[str, int] = {
 DEFAULT_WINDOW = 32_000
 
 
+def _is_wide(ch: str) -> bool:
+    o = ord(ch)
+    return (0x2E80 <= o <= 0x9FFF) or (0xAC00 <= o <= 0xD7AF) or (0xF900 <= o <= 0xFAFF) or (0xFF00 <= o <= 0xFFEF)
+
+
 def estimate_tokens(text: str) -> int:
-    """Very rough estimate: ~3 chars per token for mixed text."""
+    """Rough, slightly conservative estimate: ~1 token per CJK char, ~3.5 chars per token otherwise.
+
+    The agent loop additionally calibrates against provider-reported usage.
+    """
     if not text:
         return 0
-    return max(1, (len(text) + 2) // 3)
+    wide = sum(1 for ch in text if _is_wide(ch))
+    return max(1, wide + (len(text) - wide + 2) * 2 // 7)
 
 
 def model_window(model: str) -> int:

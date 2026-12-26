@@ -32,13 +32,59 @@ async def test_enter_submits_text_and_records_history():
     assert list(hist.get_strings()) == ["你好"]
 
 
-async def test_ctrl_d_on_empty_raises_eof():
-    import pytest
+async def _ctrl_d_session(*steps, window=None, monkeypatch=None):
+    """steps: str keys to send, or float seconds to wait. Returns (result|'EOF'|'running', hint text)."""
+    import asyncio
 
+    import coloop.tui.repl as repl_mod
+
+    if window is not None:
+        monkeypatch.setattr(repl_mod, "EXIT_CONFIRM_SECONDS", window)
     with create_pipe_input() as inp, create_app_session(input=inp, output=DummyOutput()):
-        inp.send_text("\x04")
-        with pytest.raises(EOFError):
-            await build_input_app(InMemoryHistory(), "hy4").run_async()
+        app = build_input_app(InMemoryHistory(), "hy4")
+        task = asyncio.create_task(app.run_async())
+        await asyncio.sleep(0.05)
+        for step in steps:
+            if isinstance(step, str):
+                inp.send_text(step)
+                await asyncio.sleep(0.05)
+            else:
+                await asyncio.sleep(step)
+        hint = "".join(t for _, t in app.layout.container.children[-1].content.content.text())
+        try:
+            return await asyncio.wait_for(asyncio.shield(task), 0.3), hint
+        except EOFError:
+            return "EOF", hint
+        except TimeoutError:
+            app.exit(result="")
+            await task
+            return "running", hint
+
+
+async def test_single_ctrl_d_shows_hint_and_does_not_exit(monkeypatch):
+    from coloop.tui.repl import EXIT_HINT
+
+    result, hint = await _ctrl_d_session("\x04", monkeypatch=monkeypatch)
+    assert result == "running" and hint == EXIT_HINT == "Press ctrl + D again to exit"
+
+
+async def test_double_ctrl_d_exits():
+    result, _ = await _ctrl_d_session("\x04", "\x04")
+    assert result == "EOF"
+
+
+async def test_ctrl_d_window_expires(monkeypatch):
+    result, hint = await _ctrl_d_session("\x04", 0.3, "\x04", window=0.2, monkeypatch=monkeypatch)
+    assert result == "running"  # the second press re-armed instead of exiting
+    assert hint == "Press ctrl + D again to exit"
+    result, hint = await _ctrl_d_session("\x04", 0.3, window=0.2, monkeypatch=monkeypatch)
+    assert result == "running" and "Ctrl+D 退出" in hint  # normal hint restored
+
+
+async def test_typing_cancels_pending_exit():
+    # Ctrl+D, type "a", erase it, Ctrl+D → only armed again, not exited
+    result, hint = await _ctrl_d_session("\x04", "a", "\x7f", "\x04")
+    assert result == "running" and hint == "Press ctrl + D again to exit"
 
 
 # ---------------------------------------------------------------- banner
@@ -94,10 +140,10 @@ def test_short_path():
 
 
 # ---------------------------------------------------------------- slash menu / picker
-from prompt_toolkit.completion import CompleteEvent  # noqa: E402
-from prompt_toolkit.document import Document  # noqa: E402
+from prompt_toolkit.completion import CompleteEvent
+from prompt_toolkit.document import Document
 
-from coloop.tui.widgets import SLASH_COMMANDS, PickerRow, SlashCompleter, build_picker_app  # noqa: E402
+from coloop.tui.widgets import SLASH_COMMANDS, PickerRow, SlashCompleter, build_picker_app
 
 
 def _complete(text):
@@ -107,7 +153,8 @@ def _complete(text):
 
 def test_slash_lists_all_commands_with_descriptions():
     out = _complete("/")
-    assert [t for t, _ in out] == ["/model", "/new", "/help", "/exit"]
+    assert [t for t, _ in out] == [
+        "/model", "/permissions", "/resume", "/compact", "/usage", "/new", "/help", "/exit"]
     assert dict(out)["/model"] == "查看或切换模型"
 
 
@@ -151,8 +198,8 @@ async def test_enter_on_model_prefix_completes_model():
 
 
 async def test_arrow_down_selects_menu_item():
-    # "/" opens the menu; ↓ highlights the first item (/model), ↓ again → /new
-    assert await _run_input("/", "\x1b[B", "\x1b[B", "\r") == "/new"
+    # "/" opens the menu; ↓ highlights the first item (/model), ↓ again → /permissions
+    assert await _run_input("/", "\x1b[B", "\x1b[B", "\r") == "/permissions"
 
 
 async def test_fast_enter_before_menu_still_resolves_prefix():

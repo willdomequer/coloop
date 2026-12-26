@@ -65,3 +65,77 @@ def test_run_failure_exit_code(tmp_path, monkeypatch):
     res = runner.invoke(cli.app, ["run", "hello", "--workspace", str(tmp_path)])
     assert res.exit_code == 1
     assert "run_failed" in res.output
+
+
+# ---------------------------------------------------------------- M1: persistence, approvals, sessions, audit
+def _scripted(monkeypatch, *steps):
+    fake = FakeProvider([list(s) for s in steps])
+    monkeypatch.setattr(cli, "_make_provider", lambda spec: fake)
+    return fake
+
+
+def test_run_denies_risky_command_without_yes(tmp_path, monkeypatch):
+    victim = tmp_path / "keep.txt"
+    victim.write_text("x")
+    _scripted(monkeypatch, [ToolCallFinished("c1", "exec", {"command": "rm keep.txt"})], ["not deleted"])
+    res = runner.invoke(cli.app, ["run", "delete keep.txt", "-w", str(tmp_path)])
+    assert res.exit_code == 0, res.output
+    assert victim.exists() and "--yes" in res.output
+
+
+def test_run_yes_allows_risky_but_not_hardline(tmp_path, monkeypatch):
+    victim = tmp_path / "gone.txt"
+    victim.write_text("x")
+    _scripted(monkeypatch,
+              [ToolCallFinished("c1", "exec", {"command": "rm gone.txt"})],
+              [ToolCallFinished("c2", "exec", {"command": "rm -rf ~"})],
+              ["done"])
+    res = runner.invoke(cli.app, ["run", "clean", "-w", str(tmp_path), "--yes"])
+    assert res.exit_code == 0, res.output
+    assert not victim.exists()
+    assert "硬红线" in res.output
+
+
+def test_run_read_only_mode_blocks_exec(tmp_path, monkeypatch):
+    _scripted(monkeypatch, [ToolCallFinished("c1", "exec", {"command": "ls"})], ["ok"])
+    res = runner.invoke(cli.app, ["run", "ls", "-w", str(tmp_path), "-p", "read-only"])
+    assert res.exit_code == 0 and "read_only" in res.output
+
+
+def test_run_bad_permission_mode(tmp_path):
+    res = runner.invoke(cli.app, ["run", "x", "-w", str(tmp_path), "-p", "yolo"])
+    assert res.exit_code == 2
+
+
+def test_run_continue_restores_history_and_sessions_lists_it(tmp_path, monkeypatch):
+    fake = _scripted(monkeypatch, ["记住了：42"], ["你说的是 42"])
+    assert runner.invoke(cli.app, ["run", "记住数字 42", "-w", str(tmp_path)]).exit_code == 0
+    res = runner.invoke(cli.app, ["run", "我刚才说的数字？", "-w", str(tmp_path), "-c"])
+    assert res.exit_code == 0, res.output
+    second = fake.calls[1].messages
+    assert [m["content"] for m in second[1:]] == ["记住数字 42", "记住了：42", "我刚才说的数字？"]
+    out = runner.invoke(cli.app, ["sessions"]).output
+    assert "记住数字 42" in out and "4 msgs" in out
+
+
+def test_run_continue_without_sessions_fails(tmp_path):
+    res = runner.invoke(cli.app, ["run", "x", "-w", str(tmp_path), "-c"])
+    assert res.exit_code == 1 and "no session" in res.output
+
+
+def test_audit_command_shows_hardline_denial(tmp_path, monkeypatch):
+    _scripted(monkeypatch, [ToolCallFinished("c1", "exec", {"command": "rm -rf /"})], ["refused"])
+    runner.invoke(cli.app, ["run", "wipe", "-w", str(tmp_path)])
+    out = runner.invoke(cli.app, ["audit"]).output
+    assert "policy_deny" in out and "rm_root" in out and "tool_call" in out
+
+
+def test_invalid_config_is_a_clean_error(tmp_path, monkeypatch):
+    import os
+    from pathlib import Path
+
+    home = Path(os.environ["COLOOP_HOME"])
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "coloop.toml").write_text("[context]\n[context]\n")
+    res = runner.invoke(cli.app, ["run", "x", "-w", str(tmp_path)])
+    assert res.exit_code == 2 and "config error" in res.output and "Traceback" not in res.output

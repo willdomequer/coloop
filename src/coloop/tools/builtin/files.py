@@ -1,6 +1,7 @@
 """File tools: read_file, write_file, edit_file (workspace-scoped)."""
 from __future__ import annotations
 
+import difflib
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -23,6 +24,23 @@ class EditFileArgs(BaseModel):
     path: str
     old: str
     new: str
+
+
+def count_line_changes(old: str, new: str) -> tuple[int, int]:
+    """(lines added, lines removed) between two texts, like ``git diff --numstat``."""
+    added = removed = 0
+    for line in difflib.unified_diff(old.splitlines(), new.splitlines(), lineterm="", n=0):
+        if line.startswith("+") and not line.startswith("+++"):
+            added += 1
+        elif line.startswith("-") and not line.startswith("---"):
+            removed += 1
+    return added, removed
+
+
+def _track(ctx: ToolContext, old: str, new: str) -> None:
+    meter = ctx.extra.get("meter")
+    if meter is not None:
+        meter.add_code_changes(*count_line_changes(old, new))
 
 
 def _resolve(ctx: ToolContext, rel: str) -> Path | None:
@@ -60,7 +78,9 @@ async def write_file(ctx: ToolContext, args: WriteFileArgs) -> str:
     if p is None:
         return f"error: path outside workspace: {args.path}"
     p.parent.mkdir(parents=True, exist_ok=True)
+    old = p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
     p.write_text(args.content, encoding="utf-8")
+    _track(ctx, old, args.content)
     return f"wrote {len(args.content)} chars to {args.path}"
 
 
@@ -75,4 +95,5 @@ async def edit_file(ctx: ToolContext, args: EditFileArgs) -> str:
     if args.old not in text:
         return f"error: old text not found in {args.path}"
     p.write_text(text.replace(args.old, args.new, 1), encoding="utf-8")
+    _track(ctx, args.old, args.new)
     return f"edited {args.path}"

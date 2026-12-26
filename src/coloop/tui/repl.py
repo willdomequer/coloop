@@ -14,8 +14,12 @@ import asyncio
 import contextlib
 import os
 import re
+import signal
 import sys
+import time
+import uuid
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 
 from prompt_toolkit.application import Application
@@ -32,14 +36,15 @@ from prompt_toolkit.layout.menus import CompletionsMenuControl
 from prompt_toolkit.layout.processors import BeforeInput
 from prompt_toolkit.output import ColorDepth
 from prompt_toolkit.styles import Style
+from rich.cells import cell_len
 from rich.console import Console
 from rich.markup import escape
 from rich.text import Text
 
 from coloop import __version__
 from coloop.config import load_config, save_config
-from coloop.core.events import MessageDelta, RunFinished, ToolFinished, ToolStarted
-from coloop.core.loop import AgentLoop, RunContext
+from coloop.core.events import ContextCompacted, MessageDelta, RunFinished, ToolFinished, ToolStarted
+from coloop.core.loop import AgentLoop, RunContext, restore_session
 from coloop.llm.base import Provider
 from coloop.llm.providers import (
     ModelInfo,
@@ -52,7 +57,11 @@ from coloop.llm.providers import (
 )
 from coloop.llm.router import ModelRouter
 from coloop.paths import coloop_home
+from coloop.security.policy import PERMISSION_MODES, normalize_mode
+from coloop.tools.approval import ALLOW_ONCE, ALLOW_SESSION, DENY, ApprovalRequest
 from coloop.tui.banner import print_banner
+from coloop.tui.keys import EscWatcher
+from coloop.tui.summary import build_exit_summary
 from coloop.tui.widgets import SLASH_COMMANDS, PickerRow, SlashCompleter, build_picker_app
 
 SLASH_HELP = """输入 / 弹出命令菜单（↑↓ 选择，Tab/Enter 补全）
@@ -61,9 +70,15 @@ SLASH_HELP = """输入 / 弹出命令菜单（↑↓ 选择，Tab/Enter 补全�
 /model <编号|名称>          切换模型（同一 provider，如 /model hy4-flash 或 /model 2）
 /model <provider:model>    切换到其他 provider（如 /model openai:gpt-4o）
 /model <...> --default     切换并写入 ~/.coloop/coloop.toml 作为默认模型
+/permissions [模式]         查看/切换权限模式：read_only · ask · auto · full（加 --default 保存）
+/resume [会话ID前缀]        恢复历史会话（不带参数打开选择器）
+/compact [要求]             把较早的对话压缩成摘要，释放上下文（原始记录仍保存）
+/usage                     本会话 token 用量、上下文占用、压缩次数
 /new                       开始新会话
 /help                      显示帮助
 /exit                      退出
+
+运行中按 Esc（或 Ctrl+C）中断当前任务，包括正在执行的命令；危险命令会弹出确认（允许本次 / 本会话允许同类 / 拒绝）。
 """
 
 MODEL_LIST_TIMEOUT = 8.0
@@ -77,6 +92,7 @@ PROMPT_STYLE = Style.from_dict(
         "rule": LIGHT_BLUE,
         "prompt": f"bold {LIGHT_BLUE}",
         "hint": "#7a8696",
+        "exit-hint": "#c0c6cf",
         "completion-menu": "noinherit",
         "completion-menu.completion": f"noinherit {MENU_TEXT}",
         "completion-menu.completion.current": f"noinherit bold {MENU_SELECTED}",
@@ -87,13 +103,18 @@ PROMPT_STYLE = Style.from_dict(
     }
 )
 MENU_MAX_HEIGHT = 8
+EXIT_CONFIRM_SECONDS = 1.0  # a second Ctrl+D within this window exits
+EXIT_HINT = "Press ctrl + D again to exit"
 
 
-def hint_text(model: str) -> str:
-    return f"  {model} · /model 切换模型 · /help 帮助 · /new 新会话 · Ctrl+D 退出"
+def hint_text(model: str, mode: str | None = None) -> str:
+    label = f"{model} · {mode}" if mode else model
+    return f"  {label} · /model 切换模型 · /help 帮助 · /new 新会话 · 运行中 Esc 中断 · 连按 Ctrl+D 退出"
 
 
-def build_input_app(history: History, model: str, completer: Completer | None = None) -> Application[str]:
+def build_input_app(
+    history: History, model: str, completer: Completer | None = None, mode: str | None = None
+) -> Application[str]:
     """Inline (non-fullscreen) input box: rule / `› input` / rule / (completion menu | hint).
 
     Typing ``/`` opens the slash-command menu right below the box (CodeBuddy CLI style).
@@ -112,6 +133,17 @@ def build_input_app(history: History, model: str, completer: Completer | None = 
 
     kb = KeyBindings()
     is_empty = Condition(lambda: buffer.text == "")
+    exit_armed = {"until": 0.0}  # monotonic deadline for the confirming Ctrl+D
+
+    def _disarm(_buf: Buffer) -> None:
+        exit_armed["until"] = 0.0
+
+    buffer.on_text_changed += _disarm  # typing anything cancels the pending exit
+
+    def hint_fragments() -> list[tuple[str, str]]:
+        if time.monotonic() < exit_armed["until"]:
+            return [("class:exit-hint", EXIT_HINT)]
+        return [("class:hint", hint_text(model, mode))]
 
     @kb.add("c-c")
     def _(event) -> None:
@@ -119,7 +151,13 @@ def build_input_app(history: History, model: str, completer: Completer | None = 
 
     @kb.add("c-d", filter=is_empty)
     def _(event) -> None:
-        event.app.exit(exception=EOFError())
+        now = time.monotonic()
+        if now < exit_armed["until"]:
+            event.app.exit(exception=EOFError())
+            return
+        exit_armed["until"] = now + EXIT_CONFIRM_SECONDS
+        # redraw when the window closes so the normal hint comes back
+        asyncio.get_running_loop().call_later(EXIT_CONFIRM_SECONDS + 0.05, event.app.invalidate)
 
     is_slash = Condition(lambda: buffer.text.startswith("/"))
 
@@ -152,7 +190,7 @@ def build_input_app(history: History, model: str, completer: Completer | None = 
                 filter=has_completions,
             ),
             ConditionalContainer(
-                Window(FormattedTextControl([("class:hint", hint_text(model))]), height=1),
+                Window(FormattedTextControl(hint_fragments), height=1),
                 filter=~has_completions,
             ),
         ]
@@ -195,8 +233,11 @@ class Repl:
         self._model_choices: list[str] = []
         self._model_cache: dict[str, list[ModelInfo]] = {}  # provider -> models (for completion)
         self.interactive = sys.stdin.isatty() and sys.stdout.isatty()
-        self._completer = SlashCompleter(SLASH_COMMANDS, self._model_completions)
+        self._completer = SlashCompleter(SLASH_COMMANDS, self._model_completions, PERMISSION_MODES)
         self.workspace = workspace.resolve()
+        self.permission_mode = normalize_mode(loop.config.permissions.mode)
+        if loop.approvals is not None:
+            loop.approvals.handler = self._approve
         self.model = model
         self.agent_id = agent_id
         self.console = Console()
@@ -205,23 +246,35 @@ class Repl:
         self._history_path = coloop_home() / "history"
         self._history_path.parent.mkdir(parents=True, exist_ok=True)
         self._input_history = FileHistory(str(self._history_path))
+        self._esc: EscWatcher | None = None  # active only while a run is in progress
 
-    def _new_session(self) -> RunContext:
+    @property
+    def store(self):
+        return self.loop.store
+
+    def _new_session(self, session_id: str | None = None) -> RunContext:
         self.history = []
         self.session_counter += 1
         return RunContext(
             run_id="",
-            session_id=f"local-{self.session_counter}",
+            session_id=session_id or uuid.uuid4().hex,
             agent_id=self.agent_id,
             workspace=self.workspace,
+            permission_mode=self.permission_mode,
             history=self.history,
         )
+
+    def load_session(self, session_id: str) -> RunContext:
+        """Rebuild a RunContext from the store: transcript, latest checkpoint and usage totals."""
+        return restore_session(self.store, self._new_session(session_id))
 
     def _model_label(self) -> str:
         return self.model.split(":", 1)[1] if ":" in self.model else self.model
 
     async def _read_input(self) -> str:
-        return await build_input_app(self._input_history, self._model_label(), self._completer).run_async()
+        return await build_input_app(
+            self._input_history, self._model_label(), self._completer, self.permission_mode
+        ).run_async()
 
     def _model_completions(self) -> list[tuple[str, str]]:
         provider = provider_name(self.model)
@@ -376,6 +429,157 @@ class Repl:
         self.loop.config.model.primary = spec
         self.model = spec
 
+    # ------------------------------------------------------------------ approvals
+    async def _approve(self, req: ApprovalRequest) -> str:
+        """Ask the human about a risky tool call (called by ApprovalService, one at a time)."""
+        self.console.print()
+        self.console.print(f"[bold yellow]⚠ 需要确认[/bold yellow] [dim]({escape(req.tool)})[/dim]")
+        if req.command:
+            self.console.print(f"  [bold]{escape(req.command)}[/bold]", soft_wrap=True)
+        elif req.summary:
+            self.console.print(f"  {escape(req.summary)}", soft_wrap=True)
+        self.console.print(f"  [dim]原因：{escape(req.reason)}[/dim]")
+        if not self.interactive:
+            self.console.print("  [red]✗ 非交互终端，已拒绝[/red]\n")
+            return DENY
+        rows = [
+            PickerRow("允许本次"),
+            PickerRow("本会话内允许同类操作", f"规则：{req.rule}"),
+            PickerRow("拒绝", "告诉模型换一种做法"),
+        ]
+        with self._esc.paused() if self._esc else contextlib.nullcontext():
+            idx = await build_picker_app("允许执行吗？", rows, initial=0, color_depth=_color_depth()).run_async()
+        answer = {0: ALLOW_ONCE, 1: ALLOW_SESSION}.get(idx, DENY)
+        label = {ALLOW_ONCE: "[green]✓ 已允许本次[/green]", ALLOW_SESSION: "[green]✓ 本会话内允许同类操作[/green]",
+                 DENY: "[red]✗ 已拒绝[/red]"}[answer]
+        self.console.print(f"  {label}")
+        return answer
+
+    # ------------------------------------------------------------------ /permissions
+    async def _cmd_permissions(self, arg: str) -> None:
+        parts = arg.split()
+        save = any(p in ("--default", "-d") for p in parts)
+        parts = [p for p in parts if p not in ("--default", "-d")]
+        modes = list(PERMISSION_MODES)
+        if parts:
+            mode = parts[0].lower().replace("-", "_")
+            if mode not in PERMISSION_MODES:
+                self.console.print(f"[red]未知权限模式 {escape(parts[0])}，可选：{', '.join(modes)}[/red]\n")
+                return
+        elif self.interactive:
+            rows = [PickerRow(m, ("当前 · " if m == self.permission_mode else "") + d) for m, d in PERMISSION_MODES.items()]
+            idx = await build_picker_app("选择权限模式", rows, initial=modes.index(self.permission_mode),
+                                         color_depth=_color_depth()).run_async()
+            if idx is None:
+                self.console.print("[dim]已取消[/dim]\n")
+                return
+            mode = modes[idx]
+        else:
+            self.console.print(f"当前权限模式：[bold {LIGHT_BLUE}]{self.permission_mode}[/]")
+            for m, d in PERMISSION_MODES.items():
+                mark = "●" if m == self.permission_mode else " "
+                self.console.print(f" {mark} {m:<10} [dim]{escape(d)}[/dim]")
+            self.console.print()
+            return
+        self.permission_mode = mode
+        self._rc.permission_mode = mode  # takes effect from the next run (frozen per run)
+        self.loop.config.permissions.mode = mode
+        self.console.print(f"权限模式：[bold {LIGHT_BLUE}]{mode}[/] [dim]{escape(PERMISSION_MODES[mode])}[/dim]")
+        if save:
+            cfg = load_config()
+            cfg.permissions.mode = mode
+            self.console.print(f"[dim]已保存为默认：{escape(str(save_config(cfg)))}[/dim]")
+        self.console.print()
+
+    # ------------------------------------------------------------------ /resume
+    async def _cmd_resume(self, arg: str) -> None:
+        if self.store is None:
+            self.console.print("[yellow]会话存储未启用（[storage] enabled = false）[/yellow]\n")
+            return
+        target = arg.strip()
+        if target:
+            info = self.store.find_session(target)
+            if info is None:
+                self.console.print(f"[red]找不到会话 {escape(target)}（或前缀不唯一）[/red]\n")
+                return
+        else:
+            sessions = [s for s in self.store.list_sessions(limit=20) if s.id != self._rc.session_id]
+            if not sessions:
+                self.console.print("[dim]没有可恢复的历史会话[/dim]\n")
+                return
+            if not self.interactive:
+                for i, si in enumerate(sessions, 1):
+                    self.console.print(f" {i}. {si.id[:8]}  {escape(si.title or '(无标题)')}  "
+                                       f"[dim]{si.message_count} 条 · {_ago(si.updated_at)}[/dim]")
+                self.console.print("[dim]用 /resume <会话ID前缀> 恢复[/dim]\n")
+                return
+            rows = [PickerRow(si.title or "(无标题)", self._session_meta(si)) for si in sessions]
+            idx = await build_picker_app("恢复会话", rows, initial=0, color_depth=_color_depth()).run_async()
+            if idx is None:
+                self.console.print("[dim]已取消[/dim]\n")
+                return
+            info = sessions[idx]
+        self._resume(info.id)
+
+    def _session_meta(self, si) -> str:
+        parts = [f"{si.message_count} 条", _ago(si.updated_at), si.id[:8]]
+        if si.workspace and Path(si.workspace) != self.workspace:
+            parts.append(si.workspace)
+        return " · ".join(parts)
+
+    def _resume(self, session_id: str) -> None:
+        if self.loop.approvals is not None:
+            self.loop.approvals.reset_session(self._rc.session_id)
+        rc = self._rc = self.load_session(session_id)
+        info = self.store.get_session(session_id)
+        self.console.print(f"已恢复会话 [bold {LIGHT_BLUE}]{escape(info.title or session_id[:8])}[/] "
+                           f"[dim]（{len(rc.history)} 条消息{'，含压缩摘要' if rc.checkpoint else ''}）[/dim]")
+        recap = [m for m in rc.history if m.get("role") in ("user", "assistant") and m.get("content")][-4:]
+        for m in recap:
+            text = " ".join(str(m["content"]).split())
+            text = text if len(text) <= 100 else text[:99] + "…"
+            prefix = "›" if m["role"] == "user" else " "
+            self.console.print(f"[dim]{prefix} {escape(text)}[/dim]")
+        self.console.print()
+
+    # ------------------------------------------------------------------ /compact /usage
+    async def _cmd_compact(self, guidance: str) -> None:
+        rc = self._rc
+        before = self.loop.context_tokens(rc)
+        try:
+            with self.console.status("[dim]正在压缩上下文…[/dim]", spinner="dots"):
+                cp = await self.loop.compact(rc, guidance=guidance.strip() or None)
+        except Exception as exc:  # noqa: BLE001
+            self.console.print(f"[red]压缩失败：{escape(str(exc)[:200])}[/red]\n")
+            return
+        if cp is None:
+            self.console.print("[dim]没有可压缩的内容（对话太短，或摘要未能缩小上下文）[/dim]\n")
+            return
+        after = self.loop.context_tokens(rc)
+        self.console.print(f"已压缩：上下文 ~{before:,} → ~{after:,} tokens，"
+                           f"前 {cp.covered} 条消息并入摘要（原始记录仍保存）\n")
+
+    def _cmd_usage(self) -> None:
+        rc = self._rc
+        t = rc.totals
+        ctx = self.loop.context_tokens(rc)
+        win = self.loop.window(rc)
+        pct = ctx / win * 100 if win else 0
+        threshold = self.loop.config.context.compact_threshold
+        lines = [
+            ("模型", self.model),
+            ("会话", rc.session_id[:8] + ("" if self.store else "（未持久化）")),
+            ("权限模式", self.permission_mode),
+            ("运行 / 轮次", f"{t.get('runs', 0)} 次 / {t.get('turns', 0)} 轮"),
+            ("输入 / 输出 tokens", f"{t.get('input_tokens', 0):,} / {t.get('output_tokens', 0):,}"),
+            ("上下文占用", f"~{ctx:,} / {win:,} tokens（{pct:.1f}%，{threshold:.0%} 时自动压缩）"),
+            ("压缩次数", str(t.get("compactions", 0))),
+        ]
+        for k, v in lines:
+            pad = " " * max(1, 20 - cell_len(k))  # display width, so CJK labels line up
+            self.console.print(f"  [dim]{k}[/dim]{pad}{escape(v)}")
+        self.console.print()
+
     def _echo_user(self, text: str) -> None:
         self.console.print(f"[bold {LIGHT_BLUE}]›[/] {escape(text)}")
         self.console.print()
@@ -396,6 +600,11 @@ class Repl:
                 preview = escape(ev.result_preview.replace("\n", " ")[:120])
                 color = "dim" if ev.ok else "red"
                 self.console.print(f"[{color}]  ↳ {status} ({ev.duration_ms}ms) {preview}[/{color}]")
+            elif isinstance(ev, ContextCompacted):
+                if printed_text:
+                    self.console.print()
+                    printed_text = False
+                self.console.print(f"[dim]⟳ 上下文已自动压缩：~{ev.before_tokens:,} → ~{ev.after_tokens:,} tokens[/dim]")
             elif isinstance(ev, RunFinished):
                 if not printed_text and ev.text:
                     self.console.print(ev.text, markup=False, highlight=False)
@@ -406,32 +615,51 @@ class Repl:
                     f"out {u.get('output_tokens', 0)}][/dim]"
                 )
                 self.console.print()
-            elif ev.kind in ("run_failed", "run_aborted"):
+            elif ev.kind == "run_aborted":
+                if printed_text:
+                    self.console.print()
+                self.console.print("[dim]已中断当前回复[/dim]\n")
+            elif ev.kind == "run_failed":
                 if printed_text:
                     self.console.print()
                 detail = escape(str(getattr(ev, "error", getattr(ev, "reason", ""))))
                 self.console.print(f"[red]{ev.kind}: {detail}[/red]")
                 self.console.print()
 
-    async def run(self) -> None:
+    async def run(self, resume_id: str | None = None) -> None:
+        started = time.monotonic()
         self._rc = self._new_session()
         print_banner(
             self.console,
             version=__version__,
-            model=self._model_label(),
+            model=f"{self._model_label()} · {self.permission_mode}",
             workspace=self.workspace,
             history_path=self._history_path,
             max_turns=self.loop.config.agent.max_turns,
         )
+        if resume_id and self.store is not None:
+            self._resume(resume_id)
         prefetch = asyncio.create_task(self._prefetch_models())
         try:
             await self._loop_forever()
         finally:
             prefetch.cancel()
+            self.print_exit_summary(time.monotonic() - started)
+
+    def print_exit_summary(self, wall_seconds: float) -> None:
+        saved_id = can_continue = None
+        if self.store is not None:
+            with contextlib.suppress(Exception):
+                info = self.store.get_session(self._rc.session_id)
+                saved_id = info.id if info and info.message_count else None
+                can_continue = self.store.latest_session(self.workspace) is not None
+        self.console.print()
+        self.console.print(build_exit_summary(self.loop.meter, wall_seconds, saved_id, bool(can_continue),
+                                              self.workspace), end="")
 
     async def _loop_forever(self) -> None:
-        rc = self._rc
         while True:
+            rc = self._rc
             try:
                 text = await self._read_input()
             except (EOFError, KeyboardInterrupt):
@@ -448,8 +676,22 @@ class Repl:
             if text == "/model" or text.startswith("/model "):
                 await self._cmd_model(text[len("/model"):])
                 continue
+            if text == "/permissions" or text.startswith("/permissions "):
+                await self._cmd_permissions(text[len("/permissions"):])
+                continue
+            if text == "/resume" or text.startswith("/resume "):
+                await self._cmd_resume(text[len("/resume"):])
+                continue
+            if text == "/compact" or text.startswith("/compact "):
+                await self._cmd_compact(text[len("/compact"):])
+                continue
+            if text == "/usage":
+                self._cmd_usage()
+                continue
             if text in ("/new", "/reset"):
-                rc = self._rc = self._new_session()
+                if self.loop.approvals is not None:
+                    self.loop.approvals.reset_session(rc.session_id)
+                self._rc = self._new_session()
                 self.console.print("[dim]new session[/dim]")
                 self.console.print()
                 continue
@@ -457,10 +699,23 @@ class Repl:
                 self.console.print(f"[yellow]未知命令 {escape(text.split()[0])}[/yellow]，输入 [bold]/[/bold] 查看可用命令\n")
                 continue
             abort = asyncio.Event()
+            ev_loop = asyncio.get_running_loop()
+            installed = False
+            with contextlib.suppress(NotImplementedError, RuntimeError, ValueError):
+                ev_loop.add_signal_handler(signal.SIGINT, abort.set)  # Ctrl+C interrupts the reply only
+                installed = True
+            self._esc = EscWatcher(abort.set)  # Esc interrupts the running task
+            if self.interactive:
+                self._esc.start()
             try:
                 await self._run_one(rc, text, abort)
             except asyncio.CancelledError:
-                self.console.print("\n[dim]interrupted[/dim]")
+                self.console.print("\n[dim]已中断[/dim]")
+            finally:
+                self._esc.stop()
+                self._esc = None
+                if installed:
+                    ev_loop.remove_signal_handler(signal.SIGINT)
 
 
 _COMMAND_RE = re.compile(r"^/[A-Za-z][\w-]*$")
@@ -477,7 +732,26 @@ def _fmt_ctx(tokens: int) -> str:
     return f"{tokens // 1000}K ctx"
 
 
+def _ago(iso: str) -> str:
+    try:
+        then = datetime.fromisoformat(iso)
+    except ValueError:
+        return iso
+    secs = (datetime.now(then.tzinfo) - then).total_seconds()
+    if secs < 60:
+        return "刚刚"
+    if secs < 3600:
+        return f"{int(secs // 60)} 分钟前"
+    if secs < 86400:
+        return f"{int(secs // 3600)} 小时前"
+    return then.astimezone().strftime("%m-%d %H:%M")
+
+
 async def run_repl(
-    loop: AgentLoop, workspace: Path, model: str, provider_factory: ProviderFactory | None = None
+    loop: AgentLoop,
+    workspace: Path,
+    model: str,
+    provider_factory: ProviderFactory | None = None,
+    resume_id: str | None = None,
 ) -> None:
-    await Repl(loop, workspace, model, provider_factory=provider_factory).run()
+    await Repl(loop, workspace, model, provider_factory=provider_factory).run(resume_id=resume_id)

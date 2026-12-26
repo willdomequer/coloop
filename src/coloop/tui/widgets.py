@@ -19,6 +19,10 @@ MUTED = "#7a8696"
 # slash command -> short description shown in the completion menu
 SLASH_COMMANDS: dict[str, str] = {
     "/model": "查看或切换模型",
+    "/permissions": "查看或切换权限模式",
+    "/resume": "恢复历史会话",
+    "/compact": "压缩上下文（可附加要求）",
+    "/usage": "本会话用量与上下文占用",
     "/new": "开始新会话",
     "/help": "显示帮助",
     "/exit": "退出",
@@ -30,9 +34,10 @@ ModelSource = Callable[[], list[tuple[str, str]]]  # -> [(model_id, meta)]
 class SlashCompleter(Completer):
     """``/`` → command menu; ``/model <prefix>`` → model ids of the current provider."""
 
-    def __init__(self, commands: dict[str, str], models: ModelSource):
+    def __init__(self, commands: dict[str, str], models: ModelSource, modes: dict[str, str] | None = None):
         self.commands = commands
         self.models = models
+        self.modes = modes or {}
 
     def get_completions(self, document: Document, complete_event: CompleteEvent) -> Iterable[Completion]:
         text = document.text_before_cursor
@@ -50,6 +55,13 @@ class SlashCompleter(Completer):
             for model_id, meta in self.models():
                 if model_id.startswith(arg):
                     yield Completion(model_id, start_position=-len(arg), display_meta=meta)
+        elif text.startswith("/permissions "):
+            arg = text[len("/permissions "):]
+            if " " in arg:
+                return
+            for mode, desc in self.modes.items():
+                if mode.startswith(arg):
+                    yield Completion(mode, start_position=-len(arg), display_meta=desc)
 
 
 @dataclass(slots=True)

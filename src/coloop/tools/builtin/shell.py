@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 from pathlib import Path
 
@@ -45,6 +46,9 @@ async def exec_tool(ctx: ToolContext, args: ExecArgs) -> str:
 
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), timeout=args.timeout_s)
+    except asyncio.CancelledError:  # user interrupt: don't leave the command running
+        _kill_group(proc)
+        raise
     except TimeoutError:
         try:
             os.killpg(proc.pid, 9)
@@ -60,6 +64,14 @@ async def exec_tool(ctx: ToolContext, args: ExecArgs) -> str:
     if len(text) > _MAX_OUTPUT:
         text = text[:_MAX_OUTPUT] + "\n… [truncated]"
     return f"exit_code={proc.returncode}\n{text}"
+
+
+def _kill_group(proc: asyncio.subprocess.Process) -> None:
+    try:
+        os.killpg(proc.pid, 9)
+    except (ProcessLookupError, PermissionError):
+        with contextlib.suppress(ProcessLookupError):
+            proc.kill()
 
 
 def _clean_env() -> dict[str, str]:

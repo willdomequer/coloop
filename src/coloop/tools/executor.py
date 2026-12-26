@@ -10,6 +10,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from coloop.core.errors import ToolTimeout
+from coloop.tools.approval import ApprovalService
 from coloop.tools.base import ToolContext, ToolResult
 from coloop.tools.registry import ToolRegistry
 
@@ -17,8 +18,15 @@ _TRUNCATION_NOTE = "\n… [truncated]"
 
 
 class ToolExecutor:
-    def __init__(self, registry: ToolRegistry, default_timeout: float = 300.0, max_parallel: int = 8):
+    def __init__(
+        self,
+        registry: ToolRegistry,
+        default_timeout: float = 300.0,
+        max_parallel: int = 8,
+        approvals: ApprovalService | None = None,
+    ):
         self.registry = registry
+        self.approvals = approvals
         self.default_timeout = default_timeout
         self.max_parallel = max_parallel
 
@@ -46,12 +54,12 @@ class ToolExecutor:
         return [r for r in results if r is not None]
 
     async def _run_one(self, call: dict[str, Any], ctx: ToolContext) -> ToolResult:
-        started = time.monotonic()
-        res = await self._run_one_inner(call, ctx)
-        res.duration_ms = int((time.monotonic() - started) * 1000)
+        timing = {"start": time.monotonic()}
+        res = await self._run_one_inner(call, ctx, timing)
+        res.duration_ms = int((time.monotonic() - timing["start"]) * 1000)
         return res
 
-    async def _run_one_inner(self, call: dict[str, Any], ctx: ToolContext) -> ToolResult:
+    async def _run_one_inner(self, call: dict[str, Any], ctx: ToolContext, timing: dict[str, float]) -> ToolResult:
         call_id = str(call.get("id", ""))
         name = call.get("name", "")
         t = self.registry.get(name)
@@ -62,6 +70,12 @@ class ToolExecutor:
             args = t.spec.args_model.model_validate(call.get("arguments") or {})
         except ValidationError as exc:
             return ToolResult(call_id, False, f"invalid arguments: {exc}")
+
+        if self.approvals is not None:  # human time spent approving is not part of the tool timeout
+            outcome = await self.approvals.authorize(t.spec, args.model_dump(), ctx, call_id)
+            if not outcome.allowed:
+                return ToolResult(call_id, False, outcome.message)
+            timing["start"] = time.monotonic()  # time spent waiting for a human is not tool time
 
         timeout = min(t.spec.timeout_s, self.default_timeout) if t.spec.timeout_s else self.default_timeout
         try:

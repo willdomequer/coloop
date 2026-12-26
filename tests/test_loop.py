@@ -95,7 +95,7 @@ async def test_loop_simple_text(tmp_path):
     assert events[0].kind == "run_started"
     text = "".join(e.text for e in events if isinstance(e, MessageDelta))
     assert text == "hello world"
-    fin = [e for e in events if isinstance(e, RunFinished)][0]
+    fin = next(e for e in events if isinstance(e, RunFinished))
     assert fin.text == "hello world"
     assert fin.usage["output_tokens"] >= 0
 
@@ -109,9 +109,9 @@ async def test_loop_tool_call_then_answer(tmp_path):
     kinds = [e.kind for e in events]
     assert kinds[0] == "run_started"
     assert "tool_started" in kinds and "tool_finished" in kinds
-    tf = [e for e in events if isinstance(e, ToolFinished)][0]
+    tf = next(e for e in events if isinstance(e, ToolFinished))
     assert tf.ok is True and "ECHO:abc" in tf.result_preview
-    fin = [e for e in events if isinstance(e, RunFinished)][0]
+    fin = next(e for e in events if isinstance(e, RunFinished))
     assert fin.text == "final answer"
     assert fin.usage["turns"] == 2
 
@@ -122,7 +122,7 @@ async def test_loop_tool_error_returned_to_model(tmp_path):
         [TextDelta("sorry")],
     ], tmp_path=tmp_path)
     events = [e async for e in loop.run(_rc(), "do it")]
-    tf = [e for e in events if isinstance(e, ToolFinished)][0]
+    tf = next(e for e in events if isinstance(e, ToolFinished))
     assert tf.ok is False
     assert "unknown tool" in tf.result_preview.lower()
 
@@ -133,7 +133,7 @@ async def test_loop_empty_reply_retries_once(tmp_path):
         [TextDelta("recovered")], # second attempt gets answer
     ], tmp_path=tmp_path)
     events = [e async for e in loop.run(_rc(), "hi")]
-    fin = [e for e in events if isinstance(e, RunFinished)][0]
+    fin = next(e for e in events if isinstance(e, RunFinished))
     assert fin.text == "recovered"
 
 
@@ -167,7 +167,7 @@ async def test_loop_budget_exhausted(tmp_path):
         [[ToolCallFinished(id=f"c{i}", name="echo", arguments={"text": "x"})] for i in range(20)],
         tmp_path=tmp_path, max_turns=3)
     events = [e async for e in loop.run(_rc(max_turns=3), "go")]
-    fin = [e for e in events if isinstance(e, RunFinished)][0]
+    fin = next(e for e in events if isinstance(e, RunFinished))
     assert "budget" in fin.text.lower() or "turns" in fin.text.lower() or fin.text == ""
 
 
@@ -188,7 +188,7 @@ async def test_loop_retryable_error_then_success(tmp_path):
     loop = _loop([["never"]], tmp_path=tmp_path)
     loop.router = ModelRouter(primary=("openai:test", Flaky()), fallback=[], max_retries=1, backoff_base=0.0)
     events = [e async for e in loop.run(_rc(), "hi")]
-    fin = [e for e in events if isinstance(e, RunFinished)][0]
+    fin = next(e for e in events if isinstance(e, RunFinished))
     assert fin.text == "ok"
 
 

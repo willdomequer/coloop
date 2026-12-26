@@ -252,6 +252,7 @@ def test_hunyuan_provider_reads_env(monkeypatch):
 
 def test_hunyuan_missing_key_exits(monkeypatch):
     import typer
+
     from coloop import cli
     monkeypatch.delenv("HY_API_KEY", raising=False)
     with pytest.raises(typer.Exit):

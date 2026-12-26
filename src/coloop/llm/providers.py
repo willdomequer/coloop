@@ -4,6 +4,9 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+from coloop.llm.anthropic import AnthropicProvider
+from coloop.llm.base import Provider
+from coloop.llm.ollama import OllamaProvider
 from coloop.llm.openai_compat import OpenAICompatProvider
 from coloop.llm.router import parse_model_spec
 
@@ -13,6 +16,7 @@ PROVIDER_DEFAULTS: dict[str, dict[str, str | None]] = {
     "openai": {"base_url": "https://api.openai.com/v1", "api_key_env": "OPENAI_API_KEY"},
     "openrouter": {"base_url": "https://openrouter.ai/api/v1", "api_key_env": "OPENROUTER_API_KEY"},
     "deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key_env": "DEEPSEEK_API_KEY"},
+    "anthropic": {"base_url": "https://api.anthropic.com", "api_key_env": "ANTHROPIC_API_KEY"},
     "ollama": {"base_url": "http://localhost:11434/v1", "api_key_env": None},
     "vllm": {"base_url": "http://localhost:8000/v1", "api_key_env": None},
     "lmstudio": {"base_url": "http://localhost:1234/v1", "api_key_env": None},
@@ -41,6 +45,12 @@ class ModelInfo:
     context_length: int | None = None
 
 
+KNOWN_MODELS["anthropic"] = [
+    ModelInfo("claude-sonnet-4-5", "Claude Sonnet 4.5", 200_000),
+    ModelInfo("claude-opus-4-1", "Claude Opus 4.1", 200_000),
+    ModelInfo("claude-haiku-4-5", "Claude Haiku 4.5", 200_000),
+]
+
 KNOWN_MODELS["hunyuan"] = [
     ModelInfo("hy4", "混元 Hy4，MoE 770B/激活 49B，面向 Agent、Coding 与生产力场景", 1_048_576),
     ModelInfo("hy4-flash", "混元 Hy4-flash，轻量快速版", 1_048_576),
@@ -56,7 +66,7 @@ def provider_name(spec: str) -> str:
     return (provider or DEFAULT_PROVIDER).lower()
 
 
-def make_provider(spec: str) -> OpenAICompatProvider:
+def make_provider(spec: str) -> Provider:
     """Build the provider for ``spec``; raises ProviderConfigError instead of exiting."""
     name = provider_name(spec)
     cfg = PROVIDER_DEFAULTS.get(name)
@@ -71,6 +81,10 @@ def make_provider(spec: str) -> OpenAICompatProvider:
         raise ProviderConfigError(f"missing API key: set {key_env}")
     if not base_url:
         raise ProviderConfigError(f"missing base URL: set {url_env}")
+    if name == "anthropic":
+        return AnthropicProvider(api_key=api_key, base_url=base_url)
+    if name == "ollama":
+        return OllamaProvider(base_url=base_url)
     return OpenAICompatProvider(api_key=api_key, base_url=base_url)
 
 

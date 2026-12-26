@@ -19,7 +19,20 @@ class ModelConfig(BaseModel):
 
 
 class PermissionsConfig(BaseModel):
-    mode: str = "auto"
+    mode: str = "auto"  # read_only | ask | auto | full
+    approval_timeout_s: float = 300.0
+    allow: list[str] = Field(default_factory=list)  # command prefixes that never need approval
+
+
+class ContextConfig(BaseModel):
+    window: int | None = None  # override the model's context window (tokens)
+    compact_threshold: float = 0.75  # auto-compact when the view reaches this share of the window
+    protect_last_n: int = 20  # most recent messages never folded into a checkpoint
+
+
+class StorageConfig(BaseModel):
+    enabled: bool = True
+    fts_tokenizer: str = "trigram"
 
 
 class AgentConfig(BaseModel):
@@ -30,6 +43,8 @@ class ColoopConfig(BaseModel):
     model: ModelConfig = Field(default_factory=ModelConfig)
     permissions: PermissionsConfig = Field(default_factory=PermissionsConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
+    context: ContextConfig = Field(default_factory=ContextConfig)
+    storage: StorageConfig = Field(default_factory=StorageConfig)
 
 
 def config_path() -> Path:

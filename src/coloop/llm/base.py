@@ -25,8 +25,10 @@ class ToolCallFinished:
 
 @dataclass(slots=True)
 class Usage:
-    input_tokens: int = 0
+    input_tokens: int = 0  # whole prompt, including cached parts
     output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
 
 
 @dataclass(slots=True)
@@ -58,6 +60,12 @@ class Provider:
     async def stream(self, req: ChatRequest) -> AsyncIterator[LLMEvent]:  # pragma: no cover - protocol
         raise NotImplementedError
         yield  # type: ignore[unreachable]
+
+    async def list_models(self, timeout: float = 10.0) -> list[dict[str, Any]]:
+        return []
+
+    async def aclose(self) -> None:
+        return None
 
 
 class FakeProvider(Provider):
