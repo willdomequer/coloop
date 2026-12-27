@@ -67,13 +67,16 @@ class ApprovalService:
         self.allow = list(allow or [])
         self.store = store
         self._sessions: dict[str, _SessionState] = {}
-        self._lock = asyncio.Lock()  # one prompt on screen at a time
+        self._locks: dict[str, asyncio.Lock] = {}  # one prompt per session at a time
 
     def _state(self, session_id: str) -> _SessionState:
         return self._sessions.setdefault(session_id, _SessionState())
 
     def reset_session(self, session_id: str) -> None:
         self._sessions.pop(session_id, None)
+
+    def session_allowances(self, session_id: str) -> list[str]:
+        return sorted(self._state(session_id).allowed_keys)
 
     def _audit(self, kind: str, ctx: ToolContext, spec: ToolSpec, verdict: str, d: Decision) -> None:
         if self.store is not None:
@@ -107,7 +110,7 @@ class ApprovalService:
         if self.handler is None:
             answer = "non_interactive"
         else:
-            async with self._lock:
+            async with self._locks.setdefault(ctx.session_id, asyncio.Lock()):
                 try:
                     answer = await asyncio.wait_for(self.handler(req), timeout=self.timeout_s)
                 except TimeoutError:

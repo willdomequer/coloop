@@ -22,7 +22,8 @@ telegram = ["httpx>=0.27"]
 langfuse = ["langfuse>=3"]
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6"]
+# gateway deps are in dev too, so `uv sync` + `uv run pytest` always exercises the WS server
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6", "fastapi>=0.115", "uvicorn>=0.30", "websockets>=13"]
 
 [tool.uv]
 package = true
@@ -32,6 +33,10 @@ coloop = "coloop.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/coloop"]
+
+# the built web console is gitignored (generic dist/ rule) but must ship in the wheel
+[tool.hatch.build.targets.wheel.force-include]
+"src/coloop/web/dist" = "coloop/web/dist"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

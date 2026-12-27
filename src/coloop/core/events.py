@@ -84,6 +84,18 @@ class ContextCompacted:
 
 
 @dataclass(slots=True)
+class SteerApplied:
+    """A message sent while the run was active was injected at a safe point (gateway ``steer`` mode)."""
+
+    run_id: str
+    text: str
+
+    @property
+    def kind(self) -> str:
+        return "steer_applied"
+
+
+@dataclass(slots=True)
 class RunFinished:
     run_id: str
     text: str
@@ -123,6 +135,7 @@ RunEvent = (
     | ToolFinished
     | ApprovalRequested
     | ContextCompacted
+    | SteerApplied
     | RunFinished
     | RunFailed
     | RunAborted

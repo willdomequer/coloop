@@ -222,3 +222,18 @@ async def test_loop_history_callback(tmp_path):
     roles = [m["role"] for m in saved]
     assert roles[0] == "user" and roles[-1] == "assistant"
     assert saved[-1]["content"] == "hi there"
+
+
+async def test_provider_reasoning_is_forwarded_as_run_event(tmp_path):
+    from coloop.core.events import ReasoningDelta as RunReasoning
+    from coloop.core.loop import AgentLoop, RunContext
+    from coloop.llm.base import FakeProvider, ReasoningDelta, TextDelta
+    from coloop.llm.router import ModelRouter
+    from coloop.tools.registry import ToolRegistry
+
+    p = FakeProvider([[ReasoningDelta("先算 17*20"), TextDelta("391")]])
+    loop = AgentLoop(ModelRouter(primary=("f:m", p), fallback=[]), ToolRegistry(), tmp_path)
+    events = [e async for e in loop.run(RunContext(run_id="", session_id="s", workspace=tmp_path), "17*23")]
+    reasoning = [e for e in events if isinstance(e, RunReasoning)]
+    assert [e.text for e in reasoning] == ["先算 17*20"] and reasoning[0].run_id
+    assert events[-1].text == "391"

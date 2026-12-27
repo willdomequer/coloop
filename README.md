@@ -1,6 +1,6 @@
 # Coloop
 
-个人 AI 智能体运行时（Python 3.12+）。核心是一个异步 Agent Loop + 工具系统，目前处于 **M2 阶段**：单进程 CLI 可用，已具备 SQLite 会话持久化、危险命令审批与硬红线拦截、上下文 checkpoint 压缩、Anthropic/Ollama 适配、跨会话长期记忆（带来源标记）、Skills、历史会话检索、任务清单与向用户提问；后续里程碑将加入 Gateway/Web 控制台（Vue 3 + TypeScript）、Cron、子智能体与可观测。
+个人 AI 智能体运行时（Python 3.12+）。核心是一个异步 Agent Loop + 工具系统，目前处于 **M3 阶段**：CLI 可内嵌运行，也可连接常驻 Gateway（WebSocket 协议 + Vue 3 Web 控制台，多客户端共享会话、会话队列四模式）；已具备 SQLite 会话持久化、危险命令审批与硬红线拦截、上下文 checkpoint 压缩、Anthropic/Ollama 适配、跨会话长期记忆（带来源标记）、Skills、历史会话检索、任务清单与向用户提问；后续里程碑将加入 Cron、子智能体、插件/通道与可观测。
 
 ![](docs/coloop-cli.png)
 
@@ -21,7 +21,7 @@ uv sync
 可选依赖（按需）：
 
 ```bash
-uv sync --extra gateway    # FastAPI/uvicorn/websockets（M3 控制台用）
+uv sync --extra gateway    # FastAPI/uvicorn/websockets：coloop gateway / chat --remote 需要（uv sync 的 dev 组已包含）
 uv sync --extra langfuse   # Langfuse 可观测（M5 可选）
 ```
 
@@ -88,6 +88,10 @@ workshop = false           # 允许 agent 用 skill_manage 在 ~/.coloop/skills/
 | `coloop init [--model SPEC] [--force]` | 创建 `~/.coloop` 与默认配置；`--force` 覆盖已有配置 |
 | `coloop chat [-w DIR] [-m SPEC] [-c] [--resume=ID] [-p MODE]` | 交互式 REPL；对话自动保存 |
 | `coloop run "任务" [-w DIR] [-m SPEC] [--json] [-y] [-p MODE] [-c] [-s ID]` | 单次执行并打印结果 |
+| `coloop gateway start [-w DIR] [--host H] [--port P] [--open]` | 前台运行常驻 Gateway（WS + Web 控制台），Ctrl+C 优雅退出 |
+| `coloop gateway status` / `coloop gateway stop` | 查看状态（在线客户端、运行中的会话）/ 停止 |
+| `coloop dashboard [--no-open]` | 打印并打开带 token 的控制台链接 |
+| `coloop chat --remote [--url WS] [--resume=ID]` | 用同样的终端界面连接 Gateway |
 | `coloop sessions [-n N] [-w DIR]` | 列出已保存的会话（最新在前） |
 | `coloop audit [-n N]` | 查看审计账本：工具调用、审批结果、策略拒绝（不含命令内容） |
 | `coloop version` | 打印版本 |
@@ -137,6 +141,40 @@ or resume last session: coloop chat -c
 - 代码改动统计 `write_file` / `edit_file` 的增删行数（通过 `exec` 改的文件不计入）。
 - token 按实际响应的模型统计（触发回退时记在备用模型上）；cache read/write 来自 provider 返回的缓存用量。
 - 统计只覆盖本次运行；恢复会话后从 0 开始计。工作目录不是当前目录时，恢复命令会自动带上 `-w`。
+
+## Gateway 与 Web 控制台
+
+```bash
+coloop gateway start -w ~/coloop-play          # 终端 1：常驻网关，默认 127.0.0.1:18790
+coloop dashboard                               # 打开浏览器控制台（链接带一次性 token）
+coloop chat --remote                           # 终端 2：命令行也连到同一个网关
+```
+
+- **单一权威**：会话、运行、审批、存储都在 Gateway 进程里；浏览器和 CLI 都只是客户端。多个客户端打开同一会话时收到**完全相同**的事件流；审批卡片在所有客户端同时出现，任一端回答即生效。
+- **控制台页面**：对话（流式回复、工具卡片可展开参数/结果、审批与 clarify 卡片、停止按钮、队列模式选择）、会话（打开/压缩/删除）、记忆（列表 + 检索）、技能（索引 + 正文）、定时（M4）、设置（切换模型与权限模式，可选写入配置）。原生 CSS，暗色主题。
+- **会话队列**：会话忙时新消息的处理方式（控制台输入框下拉选择）：
+
+  | 模式 | 行为 |
+  |---|---|
+  | `followup`（默认） | 排队，当前任务结束后按顺序执行 |
+  | `steer` | 在当前任务下一个安全点（下一次调用模型前）注入，改变方向 |
+  | `collect` | 暂存，点“合并发送”或 4 秒无新消息后合并成一条 |
+  | `interrupt` | 中止当前任务，立即处理这条 |
+
+  同一会话内严格串行；不同会话并发，全局上限 `[gateway] max_concurrent_runs = 4`。
+- **鉴权**：`coloop init`（或首次 `gateway start`）生成随机 token 写入 `coloop.toml`（权限 0600）。WS 首帧必须是带 token 的 `connect`，用 `hmac.compare_digest` 校验，错误 token 返回 `unauthorized` 并以 4401 关闭。控制台链接把 token 放在 URL **片段**（`#token=…`，不会发给服务器或写进日志），页面加载后立即移入 sessionStorage 并从地址栏删除。默认只监听回环地址；绑定其他地址会给出警告。
+- **断线重连**：事件不重放；控制台自动指数退避重连，连上后重新拉取会话列表与当前会话状态（含待处理审批）。
+- **优雅关闭**：停止接受新消息，正在跑的任务最多再给 10 秒，然后中止；等待审批中的任务按拒绝处理。
+- **协议**：JSON 文本帧 `req` / `res` / `event`（v1），定义在 `src/coloop/gateway/protocol.py`，前端镜像在 `frontend/src/api/protocol.ts`，测试会检查两边方法名一致。
+
+前端开发：
+
+```bash
+coloop gateway start                     # 后端 :18790
+cd frontend && npm install && npm run dev  # Vite :5173，/ws 与 /api 代理到 18790（COLOOP_GATEWAY 可改）
+npm run typecheck && npm test            # vue-tsc + vitest
+npm run build                            # 产物写入 src/coloop/web/dist，由 Gateway 同源托管并打进 wheel
+```
 
 ## 安全：权限模式与审批
 
@@ -266,7 +304,8 @@ requires_tools: [exec]     # 可选：缺少这些工具时隐藏该技能
 
 ```
 ~/.coloop/
-├── coloop.toml   # 配置
+├── coloop.toml   # 配置（含 gateway token，权限 0600）
+├── gateway.json  # 运行中 Gateway 的 pid / 地址
 ├── state.db      # 会话、消息（含全文索引）、运行记录、压缩摘要、审计账本
 ├── history       # chat 输入历史（prompt_toolkit）
 ├── memory/       # USER.md、MEMORY.md、daily/YYYY-MM-DD.md
@@ -277,7 +316,7 @@ requires_tools: [exec]     # 可选：缺少这些工具时隐藏该技能
 
 ```bash
 uv sync
-uv run pytest -q              # 335 项测试（全离线，FakeProvider + mock HTTP；自动隔离 COLOOP_HOME）
+uv run pytest -q              # 355 项测试（全离线，FakeProvider + mock HTTP + 本地 uvicorn；自动隔离 COLOOP_HOME）
 uv run ruff check src tests
 uv run coloop --help
 ```
@@ -286,7 +325,8 @@ uv run coloop --help
 
 ```
 src/coloop/
-├── cli.py            # init / run / chat / sessions / audit
+├── cli.py            # init / run / chat / gateway / dashboard / sessions / audit
+├── gateway/          # protocol（帧/事件映射）, runtime（会话队列、审批路由、广播）, app（FastAPI WS + 静态）, server, client
 ├── config.py paths.py
 ├── core/             # loop, events, errors, budget, prompt, context, compaction
 ├── llm/              # base(FakeProvider), openai_compat, anthropic, ollama, providers, router, tokens
@@ -295,19 +335,24 @@ src/coloop/
 ├── security/         # rules（命令分析）, policy（模式 × 能力 → 允许/拒绝/询问）
 ├── sessions/         # db（schema + 迁移）, repo（SessionStore）
 ├── tools/            # base(@tool), registry, executor, approval, builtin/{files,shell,web,memory,skills,agent}
-└── tui/              # repl, banner, widgets（命令菜单 / 选择器）
+├── tui/              # repl, remote（--remote 客户端）, banner, widgets（命令菜单 / 选择器）
+└── web/dist/         # 构建好的 Vue 控制台（npm run build 生成）
+frontend/             # Vue 3 + TypeScript + Vite + Pinia + vue-router 源码与 vitest 测试
 tests/                # pytest，FakeProvider 驱动，无网络
 ```
 
 新增工具：用 `@tool(name=..., description=..., capability="read|write|exec|network")` 装饰 `async def fn(ctx: ToolContext, args: BaseModel) -> str`，然后在 `tools/builtin/__init__.py` 的 `register_all()` 里 `registry.register(fn)`。
 
-## 当前阶段与限制（M2）
+## 当前阶段与限制（M3）
 
 - 规则引擎只管“写/删/提权”类危险；`exec` **读取**工作区外的文件（如 `cat ~/.zshrc`）在 `auto` 模式下不拦截。需要更严格时用 `ask` 模式。
 - 规则是静态模式匹配，不是沙箱：脚本内部的危险操作（如 `python cleanup.py` 里删文件）无法识别。
 - “不可信”只按本轮是否调用了 network 能力的工具判断；用 `exec` 跑 `curl` 取回的内容不会被识别为网络来源。
 - 记忆检索是关键词打分，没有向量语义检索；“回溯词触发的 LLM 检索”留到后续阶段。
-- 无 Gateway / Web 控制台（M3）。
+- Gateway 只服务一个工作区（`-w`），所有会话共用它；多工作区、远程访问的 TLS/可信代理留到后续阶段。
+- 权限模式与模型是 Gateway 级设置（权限可按会话覆盖，下一次运行生效）；`/model` 在远程模式下会影响所有客户端。
+- Web 控制台的 Markdown 只支持常用子集（标题、列表、代码、粗斜体、链接），表格等按普通文本显示。
+- Cron、Telegram/Webhook 通道、子智能体在 M4。
 - `web_fetch` 为简单 HTML 转文本，无 JS 渲染。
 
 ## 许可证

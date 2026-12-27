@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+import os
 from pathlib import Path
 from typing import Annotated
 
@@ -130,7 +132,12 @@ def init(
     cfg = ColoopConfig()
     if model:
         cfg.model.primary = model
+    from coloop.gateway.app import new_token
+
+    cfg.gateway.token = new_token()
     save_config(cfg, cfg_path)
+    with contextlib.suppress(OSError):
+        os.chmod(cfg_path, 0o600)  # holds the gateway token
     console.print(f"initialized {home}")
     console.print(f"config: {cfg_path}  primary={cfg.model.primary}")
 
@@ -219,8 +226,13 @@ def chat(
     permission_mode: Annotated[
         str | None, typer.Option("--permission-mode", "-p", help="read_only | ask | auto | full")
     ] = None,
+    remote: Annotated[bool, typer.Option("--remote", help="connect to a running gateway instead of in-process")] = False,
+    url: Annotated[str | None, typer.Option("--url", help="gateway ws URL (default: the running local gateway)")] = None,
 ) -> None:
-    """Interactive REPL (in-process). Conversations are saved; /resume or -c to continue."""
+    """Interactive REPL (in-process by default; --remote talks to `coloop gateway start`)."""
+    if remote or url:
+        _chat_remote(url, session)
+        return
     cfg = _load_config()
     ws = workspace.resolve()
     mode = _check_mode(permission_mode)
@@ -238,6 +250,37 @@ def chat(
     finally:
         if store is not None:
             store.close()
+
+
+def _chat_remote(url: str | None, session: str | None) -> None:
+    _need_gateway_extra()
+    from coloop.gateway.client import GatewayClient, GatewayError, ws_url
+    from coloop.gateway.server import read_running
+    from coloop.tui.remote import RemoteRepl
+
+    cfg = _load_config()
+    if url is None:
+        info = read_running()
+        url = ws_url(info.host, info.port) if info else ws_url(cfg.gateway.bind, cfg.gateway.port)
+    token = os.environ.get("COLOOP_GATEWAY_TOKEN") or cfg.gateway.token
+
+    async def go() -> None:
+        client = GatewayClient(url, token, name="cli")
+        try:
+            await client.connect()
+        except GatewayError as exc:
+            console.print(f"[red]gateway refused the connection: {exc.message}[/red]")
+            raise typer.Exit(1) from exc
+        except OSError as exc:
+            console.print(f"[red]cannot reach gateway at {url} ({exc}); start it with: coloop gateway start[/red]")
+            raise typer.Exit(1) from exc
+        try:
+            await RemoteRepl(client, session).run()
+        finally:
+            await client.close()
+
+    with contextlib.suppress(KeyboardInterrupt):
+        asyncio.run(go())
 
 
 @app.command()
@@ -284,6 +327,144 @@ def _local(iso: str) -> str:
         return datetime.fromisoformat(iso).astimezone().strftime("%Y-%m-%d %H:%M:%S")
     except ValueError:
         return iso
+
+
+gateway_app = typer.Typer(help="Run and manage the long-lived gateway (WebSocket + web console).",
+                          no_args_is_help=True)
+app.add_typer(gateway_app, name="gateway")
+
+
+def _need_gateway_extra() -> None:
+    try:
+        import fastapi  # noqa: F401
+        import uvicorn  # noqa: F401
+        import websockets  # noqa: F401
+    except ImportError as exc:
+        console.print("[red]gateway dependencies missing: uv sync --extra gateway[/red]")
+        raise typer.Exit(1) from exc
+
+
+def build_gateway(cfg: ColoopConfig, workspace: Path, model: str | None = None):
+    from coloop.gateway.runtime import Gateway
+
+    store = _open_store(cfg)
+    loop, _ = _build_loop(cfg, workspace, model, store)
+    gw = Gateway(loop, workspace=workspace, provider_factory=make_provider,
+                 max_concurrent_runs=cfg.gateway.max_concurrent_runs, collect_window_s=cfg.gateway.collect_window_s)
+    return gw, store
+
+
+@gateway_app.command("start")
+def gateway_start(
+    workspace: Annotated[Path, typer.Option("--workspace", "-w", help="working directory for agent runs")] = Path("."),
+    host: Annotated[str | None, typer.Option("--host", help="bind address (default from config: 127.0.0.1)")] = None,
+    port: Annotated[int | None, typer.Option("--port", help="port (default 18790)")] = None,
+    model: Annotated[str | None, typer.Option("--model", "-m", help="override primary model")] = None,
+    open_browser: Annotated[bool, typer.Option("--open", help="open the web console in a browser")] = False,
+    verbose: Annotated[bool, typer.Option("--verbose", "-v", help="uvicorn info logs")] = False,
+) -> None:
+    """Run the gateway in the foreground (Ctrl+C drains running turns, then stops)."""
+    _need_gateway_extra()
+    from coloop.gateway.server import ensure_token, is_loopback, read_running, serve
+
+    cfg = _load_config()
+    host = host or cfg.gateway.bind
+    port = port or cfg.gateway.port
+    running = read_running()
+    if running is not None:
+        console.print(f"[yellow]gateway already running (pid {running.pid}) on {running.host}:{running.port}[/yellow]")
+        raise typer.Exit(1)
+    token = ensure_token(cfg)
+    if not is_loopback(host):
+        console.print(f"[yellow]⚠ binding to non-loopback address {host}: anyone who can reach it needs the token. "
+                      "Prefer an SSH tunnel or a reverse proxy with TLS.[/yellow]")
+    gw, store = build_gateway(cfg, workspace.resolve(), model)
+    url = _dashboard_url(host, port, token)
+    console.print(f"[bold]Coloop gateway[/bold] {__version__}  ws://{host}:{port}/ws")
+    console.print(f"  model {cfg.model.primary if not model else model} · workspace {workspace.resolve()}")
+    console.print(f"  web console: {url}")
+    if open_browser:
+        import webbrowser
+
+        webbrowser.open(url)
+    try:
+        serve(gw, host, port, token, "info" if verbose else "warning")
+    finally:
+        if store is not None:
+            store.close()
+
+
+@gateway_app.command("status")
+def gateway_status() -> None:
+    """Show whether a gateway is running, and its live status."""
+    _need_gateway_extra()
+    from coloop.gateway.client import GatewayClient, ws_url
+    from coloop.gateway.server import read_running
+
+    info = read_running()
+    if info is None:
+        console.print("gateway: not running")
+        raise typer.Exit(1)
+    cfg = _load_config()
+
+    async def go():
+        c = GatewayClient(ws_url(info.host, info.port), cfg.gateway.token, name="status")
+        await c.connect()
+        try:
+            return await c.request("status")
+        finally:
+            await c.close()
+
+    try:
+        st = asyncio.run(go())
+    except Exception as exc:
+        console.print(f"gateway pid {info.pid} on {info.host}:{info.port} but not answering: {exc}")
+        raise typer.Exit(1) from exc
+    console.print(f"gateway: running · pid {info.pid} · {info.host}:{info.port} · up {st['uptimeS']}s · "
+                  f"{st['clients']} client(s) · model {st['model']}", highlight=False)
+    for key, s in st["sessions"].items():
+        console.print(f"  {key[:8]}  {s['status']}  queued {s['queued']}", highlight=False)
+
+
+@gateway_app.command("stop")
+def gateway_stop() -> None:
+    """Stop the running gateway (graceful: running turns get up to 10 s)."""
+    from coloop.gateway.server import stop_running
+
+    if stop_running():
+        console.print("gateway stopped")
+    else:
+        console.print("gateway: not running")
+
+
+def _dashboard_url(host: str, port: int, token: str) -> str:
+    from urllib.parse import quote
+
+    h = "127.0.0.1" if host in ("0.0.0.0", "::") else host
+    return f"http://{h}:{port}/#token={quote(token)}"
+
+
+@app.command()
+def dashboard(
+    open_browser: Annotated[bool, typer.Option("--open/--no-open", help="open in the default browser")] = True,
+) -> None:
+    """Print (and open) the web console URL of the running gateway, with the token in the URL fragment."""
+    from coloop.gateway.server import read_running
+
+    cfg = _load_config()
+    info = read_running()
+    host, port = (info.host, info.port) if info else (cfg.gateway.bind, cfg.gateway.port)
+    if info is None:
+        console.print("[yellow]gateway is not running; start it with: coloop gateway start[/yellow]")
+    if not cfg.gateway.token:
+        console.print("[red]no gateway token yet; run coloop gateway start once[/red]")
+        raise typer.Exit(1)
+    url = _dashboard_url(host, port, cfg.gateway.token)
+    console.print(url, highlight=False)
+    if open_browser and info is not None:
+        import webbrowser
+
+        webbrowser.open(url)
 
 
 def _event_dict(ev) -> dict:

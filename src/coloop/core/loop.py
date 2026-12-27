@@ -29,12 +29,14 @@ from coloop.core.events import (
     RunFailed,
     RunFinished,
     RunStarted,
+    SteerApplied,
     ToolFinished,
     ToolStarted,
 )
 from coloop.core.prompt import PromptBuilder
 from coloop.core.usage import MeteredRouter, UsageMeter
 from coloop.llm.base import ChatRequest, StreamEnd, TextDelta, ToolCallFinished, Usage
+from coloop.llm.base import ReasoningDelta as LLMReasoningDelta
 from coloop.llm.router import ModelRouter
 from coloop.llm.tokens import model_window
 from coloop.tools.approval import ApprovalService
@@ -79,6 +81,7 @@ class RunContext:
     todos: list[dict[str, str]] = field(default_factory=list)
     network_used: bool = False  # a network tool ran in the current run → memory writes are untrusted
     token_scale: float = 1.0  # provider-reported / estimated tokens, learned from usage
+    inbox: list[str] = field(default_factory=list)  # steer messages, injected before the next model call
 
 
 class AgentLoop:
@@ -265,6 +268,10 @@ class AgentLoop:
                 return
             budget.consume()
             usage["turns"] += 1
+            while rc.inbox:  # safe point: no tool call is pending, the next request isn't built yet
+                steer = rc.inbox.pop(0)
+                self._record(rc, {"role": "user", "content": steer})
+                yield SteerApplied(run_id=rid, text=steer)
 
             messages = self.build_view(rc)
             estimate = estimate_messages_tokens(messages)
@@ -283,7 +290,7 @@ class AgentLoop:
                     if isinstance(ev, TextDelta):
                         text_parts.append(ev.text)
                         yield MessageDelta(run_id=rid, text=ev.text)
-                    elif isinstance(ev, ReasoningDelta):
+                    elif isinstance(ev, LLMReasoningDelta):  # provider event (not core.events.ReasoningDelta)
                         yield ReasoningDelta(run_id=rid, text=ev.text)
                     elif isinstance(ev, ToolCallFinished):
                         tool_calls.append(ev)

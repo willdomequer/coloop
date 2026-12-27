@@ -1,0 +1,49 @@
+:root {
+  --bg: #0f1419;
+  --bg-2: #151b22;
+  --bg-3: #1c242d;
+  --line: #27313c;
+  --text: #d7dde4;
+  --muted: #7a8696;
+  --accent: #8ec5ff;
+  --accent-2: #4ea1ff;
+  --ok: #6fcf97;
+  --warn: #f2c94c;
+  --err: #ff7b72;
+  --radius: 8px;
+  --gap: 12px;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 14px/1.6 var(--sans); }
+a { color: var(--accent); text-decoration: none; }
+code, pre, .mono { font-family: var(--mono); font-size: 12.5px; }
+pre { white-space: pre-wrap; word-break: break-word; margin: 0; }
+button {
+  font: inherit; color: var(--text); background: var(--bg-3); border: 1px solid var(--line);
+  border-radius: 6px; padding: 5px 12px; cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--accent-2); border-color: var(--accent-2); color: #fff; }
+button.danger { color: var(--err); }
+button.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+button.ghost:hover { color: var(--text); }
+input, textarea, select {
+  font: inherit; color: var(--text); background: var(--bg-2); border: 1px solid var(--line);
+  border-radius: 6px; padding: 6px 10px; outline: none;
+}
+input:focus, textarea:focus, select:focus { border-color: var(--accent); }
+.muted { color: var(--muted); }
+.card { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); }
+.page { padding: 20px 28px; overflow: auto; height: 100%; }
+.page h2 { margin: 0 0 16px; font-size: 18px; font-weight: 600; }
+.tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); }
+.tag.warn { color: var(--warn); border-color: #5c4d1d; }
+.tag.ok { color: var(--ok); border-color: #22503a; }
+.tag.err { color: var(--err); border-color: #5c2523; }
+.row { display: flex; gap: 8px; align-items: center; }
+.spacer { flex: 1; }
