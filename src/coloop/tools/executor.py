@@ -24,8 +24,10 @@ class ToolExecutor:
         default_timeout: float = 300.0,
         max_parallel: int = 8,
         approvals: ApprovalService | None = None,
+        hooks: Any = None,
     ):
         self.registry = registry
+        self.hooks = hooks
         self.approvals = approvals
         self.default_timeout = default_timeout
         self.max_parallel = max_parallel
@@ -71,6 +73,16 @@ class ToolExecutor:
         except ValidationError as exc:
             return ToolResult(call_id, False, f"invalid arguments: {exc}")
 
+        if self.hooks is not None and self.hooks.has("before_tool_call"):
+            for owner, r in await self.hooks.call("before_tool_call", name, args.model_dump(), ctx):
+                if isinstance(r, dict) and r.get("block"):
+                    return ToolResult(call_id, False, f"blocked by plugin {owner}: {r.get('reason', 'no reason given')}")
+                if isinstance(r, dict) and isinstance(r.get("args"), dict):
+                    try:
+                        args = t.spec.args_model.model_validate(r["args"])
+                    except ValidationError as exc:
+                        return ToolResult(call_id, False, f"plugin {owner} produced invalid arguments: {exc}")
+
         if self.approvals is not None:  # human time spent approving is not part of the tool timeout
             outcome = await self.approvals.authorize(t.spec, args.model_dump(), ctx, call_id)
             if not outcome.allowed:
@@ -85,6 +97,10 @@ class ToolExecutor:
             else:
                 out = await asyncio.wait_for(asyncio.to_thread(lambda: out), timeout=timeout)  # pragma: no cover
             content = out if isinstance(out, str) else json.dumps(out, ensure_ascii=False, default=str)
+            if self.hooks is not None and self.hooks.has("after_tool_call"):
+                for _owner, r in await self.hooks.call("after_tool_call", name, args.model_dump(), content, True, ctx):
+                    if isinstance(r, dict) and isinstance(r.get("result"), str):
+                        content = r["result"]
             return ToolResult(call_id, True, _truncate(content, t.spec.max_result_chars))
         except TimeoutError:
             return ToolResult(call_id, False, f"tool timeout after {timeout:g}s: {name}")

@@ -62,17 +62,19 @@ def _build_loop(
     approvals: ApprovalService | None = None,
 ) -> tuple[AgentLoop, str]:
     primary = model or cfg.model.primary
-    router = ModelRouter(
-        primary=(primary, _make_provider(primary)),
-        fallback=[(m, _make_provider(m)) for m in cfg.model.fallback],
-    )
     home = coloop_home()
     memory = (MemoryStore(home / "memory", cfg.memory.memory_chars, cfg.memory.user_chars)
               if cfg.memory.enabled else None)
     skills = SkillRegistry(workspace, home) if cfg.skills.enabled else None
     registry = ToolRegistry()
     register_all(registry, memory=memory is not None, skills=skills is not None,
-                 workshop=cfg.skills.workshop, sessions=store is not None)
+                 workshop=cfg.skills.workshop, sessions=store is not None,
+                 cron=store is not None and cfg.cron.enabled, delegate=cfg.subagents.enabled)
+    plugins = _load_plugins(cfg, registry, workspace)  # before providers: a plugin may register one
+    router = ModelRouter(
+        primary=(primary, _make_provider(primary)),
+        fallback=[(m, _make_provider(m)) for m in cfg.model.fallback],
+    )
     loop = AgentLoop(
         router=router,
         registry=registry,
@@ -86,7 +88,36 @@ def _build_loop(
         memory=memory,
         skills=skills,
     )
+    loop.plugins = plugins
+    loop.hooks = plugins.hooks if plugins is not None else None
+    if store is not None and cfg.cron.enabled:
+        from coloop.cron.store import CronStore
+
+        loop.cron = CronStore(store)
+    if cfg.subagents.enabled:
+        from coloop.subagents.spawn import SubagentManager
+
+        sa = cfg.subagents
+        loop.subagents = SubagentManager(max_depth=sa.max_depth, max_parallel=sa.max_parallel,
+                                         max_global=sa.max_global, max_turns=sa.max_turns, timeout_s=sa.timeout_s)
     return loop, primary
+
+
+def _load_plugins(cfg: ColoopConfig, registry: ToolRegistry, workspace: Path):
+    if not cfg.plugins.enabled:
+        return None
+    from coloop.llm.providers import PLUGIN_PROVIDERS
+    from coloop.plugins.loader import PluginManager
+
+    pm = PluginManager()
+    pc = cfg.plugins
+    pm.load_all(registry, coloop_home(), workspace, pc.config, enabled=pc.only, disabled=pc.disabled,
+                allow_tool_override=pc.allow_tool_override, trusted=pc.trusted)
+    PLUGIN_PROVIDERS.update(pm.ext.providers)
+    for p in pm.plugins:
+        if p.error and p.error != "disabled":
+            console.print(f"[yellow]plugin {p.name} not loaded: {escape(p.error)}[/yellow]")
+    return pm
 
 
 def _check_mode(mode: str | None) -> str | None:
@@ -177,6 +208,15 @@ def run(
         printed = False
         hinted = False
         async for ev in loop.run(rc, prompt):
+            if ev.kind == "subagent_event" and not json_out:
+                child = ev.event
+                pad = "  " * int(ev.meta.get("depth", 1))
+                if child.kind == "run_started":
+                    console.print(f"[dim]{pad}↳ sub-task {ev.meta.get('task_index', 0) + 1}: "
+                                  f"{escape(str(ev.meta.get('task', ''))[:80])}[/dim]")
+                elif child.kind == "tool_started":
+                    console.print(f"[dim]{pad}  ⏺ {escape(child.name)}  {escape(child.args_summary[:80])}[/dim]")
+                continue
             if json_out:
                 typer.echo(json.dumps(_event_dict(ev), ensure_ascii=False, default=str))
                 if isinstance(ev, RunFinished):
@@ -351,7 +391,37 @@ def build_gateway(cfg: ColoopConfig, workspace: Path, model: str | None = None):
     loop, _ = _build_loop(cfg, workspace, model, store)
     gw = Gateway(loop, workspace=workspace, provider_factory=make_provider,
                  max_concurrent_runs=cfg.gateway.max_concurrent_runs, collect_window_s=cfg.gateway.collect_window_s)
+    adapters = _build_channels(cfg, loop)
+    if adapters:
+        from coloop.channels.router import ChannelRouter
+
+        gw.channels = ChannelRouter(gw, adapters, edit_interval_s=cfg.channels.telegram.edit_interval_s)
     return gw, store
+
+
+def _build_channels(cfg: ColoopConfig, loop: AgentLoop) -> dict:
+    adapters: dict = {}
+    ch = cfg.channels
+    if ch.webhook.enabled:
+        from coloop.channels.webhook import WebhookChannel
+
+        secret = os.environ.get(ch.webhook.secret_env, "")
+        if not secret:
+            console.print(f"[yellow]webhook channel disabled: set {ch.webhook.secret_env}[/yellow]")
+        else:
+            adapters["webhook"] = WebhookChannel(secret, ch.webhook.outbound_url, ch.webhook.targets)
+    if ch.telegram.enabled:
+        from coloop.channels.telegram import TelegramChannel
+
+        token = os.environ.get(ch.telegram.token_env, "")
+        if not token:
+            console.print(f"[yellow]telegram channel disabled: set {ch.telegram.token_env}[/yellow]")
+        else:
+            adapters["telegram"] = TelegramChannel(token, ch.telegram.allow_from, ch.telegram.api_base)
+    pm = getattr(loop, "plugins", None)
+    if pm is not None:
+        adapters.update(pm.ext.channels)
+    return adapters
 
 
 @gateway_app.command("start")
@@ -467,9 +537,208 @@ def dashboard(
         webbrowser.open(url)
 
 
+cron_app = typer.Typer(help="Scheduled agent tasks (run by `coloop gateway start`).", no_args_is_help=True)
+app.add_typer(cron_app, name="cron")
+
+
+def _cron_store():
+    cfg = _load_config()
+    store = _open_store(cfg)
+    if store is None:
+        console.print("[red]cron needs session storage ([storage] enabled = true)[/red]")
+        raise typer.Exit(1)
+    from coloop.cron.store import CronStore
+
+    return cfg, store, CronStore(store)
+
+
+@cron_app.command("list")
+def cron_list() -> None:
+    """List scheduled tasks."""
+    _, store, cron = _cron_store()
+    jobs = cron.list()
+    if not jobs:
+        console.print("no scheduled tasks — add one with: coloop cron add \"every 1h\" \"...\"")
+    for j in jobs:
+        nxt = _local(j.next_run_at) if j.next_run_at else "-"
+        deliver = f" → {j.delivery['channel']}:{j.delivery['peer_id']}" if j.delivery else ""
+        console.print(f"{j.id}  [{'green' if j.enabled else 'dim'}]{'on ' if j.enabled else 'off'}[/]  "
+                      f"{j.schedule:<16} next {nxt}  last {j.last_status or '-':<8} {escape(j.name)}{deliver}",
+                      highlight=False)
+    store.close()
+
+
+@cron_app.command("add")
+def cron_add(
+    schedule: Annotated[str, typer.Argument(help="'*/5 * * * *', 'every 30m', '@daily', '@once 2026-12-31T09:00'")],
+    prompt: Annotated[str, typer.Argument(help="what the agent should do each time")],
+    name: Annotated[str, typer.Option("--name", "-n")] = "",
+    tz: Annotated[str | None, typer.Option("--tz", help="IANA time zone, e.g. Asia/Shanghai")] = None,
+    deliver: Annotated[str | None, typer.Option("--deliver", "-d", help="channel:peer, e.g. webhook:default")] = None,
+    model: Annotated[str | None, typer.Option("--model", "-m")] = None,
+    skill: Annotated[list[str] | None, typer.Option("--skill", help="attach a skill's text (repeatable)")] = None,
+    persistent: Annotated[bool, typer.Option("--persistent", help="keep one session across runs")] = False,
+) -> None:
+    """Create a scheduled task. It runs while `coloop gateway start` is running."""
+    from coloop.cron.schedule import ScheduleError
+
+    _, store, cron = _cron_store()
+    delivery = None
+    if deliver:
+        ch, _, peer = deliver.partition(":")
+        delivery = {"channel": ch, "peer_id": peer or "default"}
+    try:
+        j = cron.add(schedule, prompt, name=name, timezone=tz, model=model, skills=skill or [], delivery=delivery,
+                     session_mode="persistent" if persistent else "fresh", created_by="cli")
+    except ScheduleError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(2) from exc
+    console.print(f"created {j.id}: {j.schedule} — next run {_local(j.next_run_at or '')}", highlight=False)
+    store.close()
+
+
+@cron_app.command("remove")
+def cron_remove(job_id: str) -> None:
+    """Delete a scheduled task."""
+    _, store, cron = _cron_store()
+    ok = cron.remove(job_id)
+    console.print(f"removed {job_id}" if ok else f"[red]no job {job_id}[/red]")
+    store.close()
+    if not ok:
+        raise typer.Exit(1)
+
+
+@cron_app.command("enable")
+def cron_enable(job_id: str, off: Annotated[bool, typer.Option("--off", help="disable instead")] = False) -> None:
+    """Enable (or --off: disable) a task."""
+    _, store, cron = _cron_store()
+    j = cron.set_enabled(job_id, not off)
+    console.print(f"{job_id}: {'off' if off else 'on'}" if j else f"[red]no job {job_id}[/red]")
+    store.close()
+
+
+@cron_app.command("run")
+def cron_run(job_id: str) -> None:
+    """Run a task once now, in this process, and print the result."""
+    from coloop.cron.scheduler import CronScheduler
+
+    cfg, store, cron = _cron_store()
+    loop, _ = _build_loop(cfg, coloop_home(), None, store,
+                          ApprovalService(timeout_s=cfg.permissions.approval_timeout_s, store=store))
+    try:
+        result = asyncio.run(CronScheduler(loop, cron).run_now(job_id))
+    except KeyError as exc:
+        console.print(f"[red]no job {job_id}[/red]")
+        raise typer.Exit(1) from exc
+    console.print(f"[{'green' if result['status'] == 'ok' else 'red'}]{result['status']}[/]  session {result['sessionKey']}")
+    console.print(result["text"], markup=False)
+    store.close()
+
+
+@cron_app.command("logs")
+def cron_logs(job_id: str, limit: Annotated[int, typer.Option("--limit", "-n")] = 10) -> None:
+    """Recent runs of a task, with their output."""
+    _, store, cron = _cron_store()
+    j = cron.get(job_id)
+    if j is None:
+        console.print(f"[red]no job {job_id}[/red]")
+        raise typer.Exit(1)
+    for r in cron.runs(j.id, limit):
+        missed = f" (+{r['missed']} missed)" if r["missed"] else ""
+        console.print(f"[bold]{_local(r['started_at'])}[/bold]  {r['status'] or 'running'}{missed}"
+                      f"{'  → ' + r['delivered'] if r['delivered'] else ''}", highlight=False)
+        if r["output"]:
+            console.print("  " + r["output"].replace("\n", "\n  ")[:1500], markup=False)
+    store.close()
+
+
+plugin_app = typer.Typer(help="Plugins (~/.coloop/plugins, <workspace>/.coloop/plugins, entry points).",
+                         no_args_is_help=True)
+app.add_typer(plugin_app, name="plugin")
+
+
+@plugin_app.command("list")
+def plugin_list(workspace: Annotated[Path, typer.Option("--workspace", "-w")] = Path(".")) -> None:
+    """Discover and load plugins, and show what each one registered."""
+    cfg = _load_config()
+    reg = ToolRegistry()
+    register_all(reg)
+    from coloop.plugins.loader import PluginManager
+
+    pm = PluginManager()
+    pc = cfg.plugins
+    pm.load_all(reg, coloop_home(), workspace.resolve(), pc.config, enabled=pc.only, disabled=pc.disabled,
+                allow_tool_override=pc.allow_tool_override, trusted=pc.trusted)
+    if not pm.plugins:
+        console.print(f"no plugins found (put them in {coloop_home() / 'plugins'}/<name>/plugin.py)")
+    for p in pm.plugins:
+        state = "[green]loaded[/green]" if p.loaded else f"[red]{escape(p.error)}[/red]"
+        trusted = " trusted" if p.name in pc.trusted else ""
+        console.print(f"[bold]{p.name}[/bold] {p.version} [dim]{p.source}{trusted}[/dim]  {state}", highlight=False)
+        if p.description:
+            console.print(f"  {escape(p.description)}", highlight=False)
+        for label, items in (("tools", p.tools), ("providers", p.providers), ("channels", p.channels),
+                             ("hooks", sorted(set(p.hooks)))):
+            if items:
+                console.print(f"  [dim]{label}:[/dim] {', '.join(items)}", highlight=False)
+
+
+channels_app = typer.Typer(help="Chat channels of the running gateway (Telegram, webhook, plugins).", no_args_is_help=True)
+app.add_typer(channels_app, name="channels")
+
+
+def _gateway_call(method: str, params: dict | None = None) -> dict:
+    _need_gateway_extra()
+    from coloop.gateway.client import GatewayClient, ws_url
+    from coloop.gateway.server import read_running
+
+    info = read_running()
+    if info is None:
+        console.print("gateway: not running (start it with `coloop gateway start`)")
+        raise typer.Exit(1)
+    cfg = _load_config()
+
+    async def go():
+        c = GatewayClient(ws_url(info.host, info.port), cfg.gateway.token, name="cli")
+        await c.connect()
+        try:
+            return await c.request(method, params or {})
+        finally:
+            await c.close()
+
+    try:
+        return asyncio.run(go())
+    except Exception as exc:
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(1) from exc
+
+
+@channels_app.command("list")
+def channels_list() -> None:
+    """Show active channels, allowed chats / users and pending pairing codes."""
+    rows = _gateway_call("channels.list")["channels"]
+    if not rows:
+        console.print("no channels enabled (see [channels.*] in coloop.toml)")
+    for r in rows:
+        console.print(f"[bold]{r['name']}[/bold]", highlight=False)
+        if "allowed" in r:
+            console.print(f"  allowed: {', '.join(r['allowed']) or '-'}", highlight=False)
+            for p in r["pendingPairs"]:
+                console.print(f"  pending: code {p['code']} · chat {p['chat']}", highlight=False)
+
+
+@channels_app.command("pair")
+def channels_pair(code: str, channel: Annotated[str, typer.Option("--channel")] = "telegram") -> None:
+    """Approve a pairing code shown to a newcomer (telegram, or --channel wecom)."""
+    chat = _gateway_call("channels.pair", {"channel": channel, "code": code})["approved"]
+    console.print(f"approved {chat} (until the gateway restarts; add it to allow_from to keep it)")
+
+
 def _event_dict(ev) -> dict:
     from dataclasses import asdict
 
+    if ev.kind == "subagent_event":
+        return {"kind": ev.kind, "run_id": ev.run_id, "meta": ev.meta, "event": _event_dict(ev.event)}
     d = asdict(ev)
     d["kind"] = ev.kind
     return d

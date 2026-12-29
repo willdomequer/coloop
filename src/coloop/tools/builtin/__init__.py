@@ -11,6 +11,8 @@ def register_all(
     skills: bool = False,
     workshop: bool = False,
     sessions: bool = False,
+    cron: bool = False,
+    delegate: bool = False,
 ) -> None:
     """Core tools always; memory / skills / session_search only when their backing service exists."""
     from coloop.tools.builtin import agent, files, shell, web
@@ -32,3 +34,12 @@ def register_all(
             registry.register(sk.skill_manage)
     if sessions:
         registry.register(agent.session_search)
+    if cron:
+        from coloop.tools.builtin import cron_tool
+
+        for t in (cron_tool.cron_add, cron_tool.cron_list, cron_tool.cron_remove):
+            registry.register(t)
+    if delegate:
+        from coloop.subagents.spawn import delegate_task
+
+        registry.register(delegate_task)

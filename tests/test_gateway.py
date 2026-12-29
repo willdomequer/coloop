@@ -16,7 +16,7 @@ from coloop.gateway.app import create_app
 from coloop.gateway.client import GatewayClient, GatewayError
 from coloop.gateway.protocol import EVENTS, METHODS, history_items
 from coloop.gateway.runtime import Gateway
-from coloop.llm.base import FakeProvider, ToolCallFinished
+from coloop.llm.base import FakeProvider, TextDelta, ToolCallFinished
 from coloop.llm.router import ModelRouter
 from coloop.sessions.repo import SessionStore
 from coloop.tools.approval import ApprovalService
@@ -261,9 +261,11 @@ def test_protocol_snapshot():
         "sessions.compact", "agent.wait",
         "approval.respond", "approval.list_pending", "clarify.respond",
         "config.get", "config.set", "models.list",
-        "skills.list", "skills.view", "memory.list", "memory.search", "cron.list",
+        "skills.list", "skills.view", "memory.list", "memory.search",
+        "cron.list", "cron.add", "cron.remove", "cron.toggle", "cron.run", "cron.logs",
+        "plugins.list", "channels.list", "channels.pair",
     )
-    assert EVENTS == ("agent", "approval", "clarify", "compaction", "session", "presence", "gateway")
+    assert EVENTS == ("agent", "approval", "clarify", "compaction", "session", "presence", "gateway", "cron")
     ts = Path(__file__).resolve().parents[1] / "frontend" / "src" / "api" / "protocol.ts"
     if ts.exists():
         text = ts.read_text()
@@ -410,4 +412,155 @@ async def test_remote_repl_send_render_and_approve(server, tmp_path):
     assert await r._command("/usage") and "1 次运行" in r.console.export_text()
     assert await r._command("/foo") and "未知命令" in r.console.export_text()
     assert not await r._command("/exit")
+    await c.close()
+
+
+# ---------------------------------------------------------------- M4: cron + webhook through the app
+async def test_gateway_cron_rpc_and_webhook_route(server, tmp_path):
+    import httpx
+
+    from coloop.channels.router import ChannelRouter
+    from coloop.channels.webhook import WebhookChannel, sign
+    from coloop.cron.store import CronStore
+
+    gw, url, port = await server([["webhook reply"], ["cron says hi"]])
+    gw.loop.cron = CronStore(gw.loop.store)
+    posted = []
+
+    def outbound(req):
+        posted.append(json.loads(req.content))
+        return httpx.Response(200)
+
+    wh = WebhookChannel("k", "http://hook.test/out", client=httpx.AsyncClient(transport=httpx.MockTransport(outbound)))
+    gw.channels = ChannelRouter(gw, {"webhook": wh})
+    await gw.start_services(tick_s=0.05)
+    c = GatewayClient(url, TOKEN)
+    await c.connect()
+    # webhook in → run → webhook out
+    body = json.dumps({"peer_id": "p1", "text": "hello"}).encode()
+    async with httpx.AsyncClient() as h:
+        bad = await h.post(f"http://127.0.0.1:{port}/api/channels/webhook", content=body)
+        ok = await h.post(f"http://127.0.0.1:{port}/api/channels/webhook", content=body,
+                          headers={"X-Coloop-Signature": sign("k", body)})
+    assert bad.status_code == 401 and ok.status_code == 202
+    for _ in range(100):
+        await asyncio.sleep(0.02)
+        if posted:
+            break
+    assert posted[0]["text"] == "webhook reply"
+    # cron via RPC, delivered to webhook
+    job = await c.request("cron.add", {"schedule": "every 1m", "prompt": "say hi", "deliverTo": "webhook:p1"})
+    with pytest.raises(GatewayError, match="at least"):
+        await c.request("cron.add", {"schedule": "every 5s", "prompt": "x"})
+    gw.loop.store.conn.execute("UPDATE cron_jobs SET next_run_at = '2000-01-01T00:00:00+00:00'")
+    ev = None
+    for _ in range(200):
+        f = await asyncio.wait_for(c.events.get(), 5)
+        if f["event"] == "cron" and f["payload"]["phase"] == "end":
+            ev = f["payload"]
+            break
+    assert ev and ev["status"] == "ok" and ev["text"] == "cron says hi" and ev["delivered"] == "webhook:p1 ok"
+    assert posted[-1] == {**posted[-1], "peer_id": "p1", "text": "cron says hi"}
+    logs = await c.request("cron.logs", {"id": job["id"]})
+    assert logs["runs"][0]["status"] == "ok"
+    assert (await c.request("cron.list"))["jobs"][0]["last_status"] == "ok"
+    await c.request("cron.remove", {"id": job["id"]})
+    assert (await c.request("cron.list"))["jobs"] == []
+    await c.close()
+
+
+async def test_gateway_forwards_subagent_events(server, tmp_path):
+    from coloop.subagents.spawn import SubagentManager
+
+    class Routed(FakeProvider):
+        async def stream(self, req):
+            self.calls.append(req)
+            if "You are a sub-agent" in req.messages[0]["content"]:
+                yield TextDelta("child done")
+            elif any(m.get("role") == "tool" for m in req.messages):
+                yield TextDelta("parent done")
+            else:
+                yield ToolCallFinished("d", "delegate_task", {"tasks": ["sub job"]})
+
+    gw, url, _ = await server([])
+    gw.loop.router = ModelRouter(primary=("f:m", Routed([])), fallback=[])
+    from coloop.subagents.spawn import delegate_task
+
+    gw.loop.registry.register(delegate_task)
+    gw.loop.subagents = SubagentManager()
+    c = GatewayClient(url, TOKEN)
+    await c.connect()
+    key = (await c.request("sessions.create"))["sessionKey"]
+    r = await c.request("chat.send", {"sessionKey": key, "text": "delegate it"})
+    w = await c.request("agent.wait", {"runId": r["runId"], "timeoutMs": 5000})
+    assert w["text"] == "parent done"
+    await asyncio.sleep(0.1)
+    subs = []
+    while not c.events.empty():
+        f = c.events.get_nowait()
+        if f["event"] == "agent" and f["payload"]["stream"] == "subagent":
+            subs.append(f["payload"])
+    assert subs and subs[0]["task"] == "sub job" and subs[0]["depth"] == 1
+    assert any(s["child"].get("phase") == "end" and s["child"].get("text") == "child done" for s in subs)
+    await c.close()
+
+
+async def test_subagent_approval_surfaces_in_parent_session(tmp_path):
+    from coloop.subagents.spawn import SubagentManager, delegate_task
+
+    (tmp_path / "v.txt").write_text("x")
+
+    class Routed(FakeProvider):
+        async def stream(self, req):
+            child = "You are a sub-agent" in req.messages[0]["content"]
+            done = any(m.get("role") == "tool" for m in req.messages)
+            if child and not done:
+                yield ToolCallFinished("c", "exec", {"command": "rm v.txt"})
+            elif child:
+                yield TextDelta("child removed it")
+            elif done:
+                yield TextDelta("parent done")
+            else:
+                yield ToolCallFinished("d", "delegate_task", {"tasks": ["remove v.txt"]})
+
+    gw = _gateway(tmp_path, [])
+    gw.loop.router = ModelRouter(primary=("f:m", Routed([])), fallback=[])
+    gw.loop.registry.register(delegate_task)
+    gw.loop.subagents = SubagentManager()
+    sink, info = await _client(gw)
+    r = await gw.chat_send(info, {"sessionKey": "parent", "text": "go"})
+    for _ in range(100):
+        await asyncio.sleep(0.02)
+        if gw.pending:
+            break
+    (pid, p), = gw.pending.items()
+    assert p.session_key == "parent" and p.payload["sessionKey"] == "parent"
+    assert p.payload["subSession"].startswith("sub-") and p.payload["summary"].startswith("[子任务]")
+    assert any(f["event"] == "approval" for f in sink.frames)  # the parent's subscriber saw it
+    gw.respond("approval", pid, "allow_once")
+    assert (await gw.wait_run(r["runId"], 5))["text"] == "parent done"
+    assert not (tmp_path / "v.txt").exists()
+
+
+async def test_client_event_handler_may_send_requests(server, tmp_path):
+    """Regression: a handler that answers an approval must not deadlock the client's reader."""
+    (tmp_path / "v.txt").write_text("x")
+    _gw, url, _ = await server([[ToolCallFinished("c1", "exec", {"command": "rm v.txt"})], ["gone"]])
+    c = GatewayClient(url, TOKEN)
+    await c.connect()
+
+    async def auto_approve(f):
+        p = f["payload"]
+        if f["event"] == "approval" and p.get("phase") == "request":
+            await c.request("approval.respond", {"approvalId": p["approvalId"], "choice": "allow_once"})
+
+    def broken(f):
+        raise RuntimeError("handler bug must not kill the reader")
+
+    c.on_event(broken)
+    c.on_event(auto_approve)
+    key = (await c.request("sessions.create"))["sessionKey"]
+    r = await c.request("chat.send", {"sessionKey": key, "text": "rm"})
+    w = await c.request("agent.wait", {"runId": r["runId"], "timeoutMs": 5000}, timeout=10)
+    assert w["text"] == "gone" and not (tmp_path / "v.txt").exists() and not c.closed.is_set()
     await c.close()

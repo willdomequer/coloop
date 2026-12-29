@@ -64,7 +64,9 @@ export function processLabel(t: Turn): string {
   const parts: string[] = []
   if (t.hasReasoning) parts.push('思考过程')
   if (t.toolCount) parts.push(`${t.toolCount} 次工具调用${t.failedTools ? `（${t.failedTools} 次失败）` : ''}`)
-  const other = t.process.length - t.toolCount - t.process.filter((i) => i.kind === 'reasoning').length
+  const subs = t.process.filter((i) => i.kind === 'subagent').length
+  if (subs) parts.push(`${subs} 个子任务`)
+  const other = t.process.length - t.toolCount - subs - t.process.filter((i) => i.kind === 'reasoning').length
   if (!parts.length && other) parts.push(`${other} 条中间过程`)
   return parts.join(' · ')
 }

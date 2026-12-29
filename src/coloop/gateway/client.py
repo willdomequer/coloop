@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -13,6 +14,7 @@ import websockets
 from coloop import __version__
 from coloop.gateway.protocol import PROTOCOL_VERSION
 
+log = logging.getLogger("coloop.gateway.client")
 EventHandler = Callable[[dict[str, Any]], Awaitable[None] | None]
 
 
@@ -35,6 +37,7 @@ class GatewayClient:
         self._reader: asyncio.Task | None = None
         self.events: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self.closed = asyncio.Event()
+        self._tasks: set[asyncio.Task] = set()
 
     def on_event(self, handler: EventHandler) -> None:
         self._handlers.append(handler)
@@ -70,9 +73,7 @@ class GatewayClient:
                 elif frame.get("type") == "event":
                     await self.events.put(frame)
                     for h in self._handlers:
-                        r = h(frame)
-                        if asyncio.iscoroutine(r):
-                            await r
+                        self._dispatch(h, frame)
         except websockets.ConnectionClosed:
             pass
         finally:
@@ -81,6 +82,25 @@ class GatewayClient:
                 if not fut.done():
                     fut.set_exception(GatewayError("closed", "connection closed"))
             self._pending.clear()
+
+    def _dispatch(self, handler: EventHandler, frame: dict[str, Any]) -> None:
+        """Run a handler without blocking the reader: a handler may itself call ``request()``,
+        whose response only arrives once the reader keeps reading. Async handlers become tasks
+        (created in arrival order, so per-handler ordering is preserved); errors are logged."""
+        try:
+            r = handler(frame)
+        except Exception:
+            log.exception("gateway event handler failed")
+            return
+        if asyncio.iscoroutine(r):
+            task = asyncio.ensure_future(r)
+            self._tasks.add(task)
+            task.add_done_callback(self._handler_done)
+
+    def _handler_done(self, task: asyncio.Task) -> None:
+        self._tasks.discard(task)
+        if not task.cancelled() and task.exception() is not None:
+            log.error("gateway event handler failed: %r", task.exception())
 
     async def request(self, method: str, params: dict[str, Any] | None = None, timeout: float | None = 30.0) -> Any:
         if self._ws is None or self.closed.is_set():

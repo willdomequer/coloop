@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from typing import Any
 
 from coloop.llm.anthropic import AnthropicProvider
 from coloop.llm.base import Provider
@@ -66,12 +67,18 @@ def provider_name(spec: str) -> str:
     return (provider or DEFAULT_PROVIDER).lower()
 
 
+# provider prefix -> factory(spec), contributed by plugins (PluginAPI.register_provider)
+PLUGIN_PROVIDERS: dict[str, Any] = {}
+
+
 def make_provider(spec: str) -> Provider:
     """Build the provider for ``spec``; raises ProviderConfigError instead of exiting."""
     name = provider_name(spec)
+    if name in PLUGIN_PROVIDERS:
+        return PLUGIN_PROVIDERS[name](spec)
     cfg = PROVIDER_DEFAULTS.get(name)
     if cfg is None:
-        known = ", ".join(sorted(PROVIDER_DEFAULTS))
+        known = ", ".join(sorted({*PROVIDER_DEFAULTS, *PLUGIN_PROVIDERS}))
         raise ProviderConfigError(f"unknown provider {name!r} (known: {known})")
     url_env = BASE_URL_ENV.get(name, f"{name.upper()}_BASE_URL")
     base_url = os.environ.get(url_env) or cfg["base_url"]

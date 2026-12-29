@@ -96,6 +96,19 @@ class SteerApplied:
 
 
 @dataclass(slots=True)
+class SubagentEvent:
+    """An event from a delegated child run, re-emitted by the parent run while its tool is executing."""
+
+    run_id: str  # parent run
+    event: Any  # the child's RunEvent
+    meta: dict[str, Any] = field(default_factory=dict)  # parent_run_id, depth, task_index, task, session_id
+
+    @property
+    def kind(self) -> str:
+        return "subagent_event"
+
+
+@dataclass(slots=True)
 class RunFinished:
     run_id: str
     text: str
@@ -136,6 +149,7 @@ RunEvent = (
     | ApprovalRequested
     | ContextCompacted
     | SteerApplied
+    | SubagentEvent
     | RunFinished
     | RunFailed
     | RunAborted

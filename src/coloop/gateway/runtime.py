@@ -120,6 +120,8 @@ class Gateway:
         self._slots = asyncio.Semaphore(max_concurrent_runs)
         self.started_at = time.time()
         self.draining = False
+        self.scheduler: Any = None  # cron.scheduler.CronScheduler
+        self.channels: Any = None  # channels.router.ChannelRouter
         if loop.approvals is not None:
             loop.approvals.handler = self._approval_handler
         loop.clarify_handler = self._clarify_handler
@@ -384,11 +386,20 @@ class Gateway:
         return {"compacted": True, "covered": cp.covered, "beforeTokens": before, "afterTokens": after}
 
     # ------------------------------------------------------------------ approvals / clarify
+    def _root_session(self, session_id: str) -> str:
+        mgr = getattr(self.loop, "subagents", None)
+        return mgr.root_session(session_id) if mgr is not None else session_id
+
     async def _approval_handler(self, req: ApprovalRequest) -> str:
-        payload = {"approvalId": req.id, "sessionKey": req.session_id, "runId": req.run_id, "callId": req.call_id,
+        # a sub-agent's approval surfaces in the session the user is actually watching
+        key = self._root_session(req.session_id)
+        payload = {"approvalId": req.id, "sessionKey": key, "runId": req.run_id, "callId": req.call_id,
                    "tool": req.tool, "command": req.command, "summary": req.summary, "reason": req.reason,
                    "rule": req.rule, "options": list(req.options)}
-        answer = await self._ask("approval", req.id, req.session_id, payload)
+        if key != req.session_id:
+            payload["subSession"] = req.session_id
+            payload["summary"] = f"[子任务] {req.summary}"
+        answer = await self._ask("approval", req.id, key, payload)
         return answer if answer in (ALLOW_ONCE, ALLOW_SESSION) else DENY
 
     async def _clarify_handler(self, question: str, options: list[str]) -> str | None:
@@ -516,10 +527,38 @@ class Gateway:
             "pending": len(self.pending),
         }
 
+    async def start_services(self, tick_s: float = 15.0, run_timeout_s: float = 900.0) -> None:
+        """Start cron + channels and fire ``gateway_start`` hooks (called from the app lifespan)."""
+        if self.loop.cron is not None and self.scheduler is None:
+            from coloop.cron.scheduler import CronScheduler
+
+            self.scheduler = CronScheduler(self.loop, self.loop.cron, deliver=self._deliver, observer=self._cron_event,
+                                           tick_s=tick_s, run_timeout_s=run_timeout_s, workspace=self.workspace)
+            self.scheduler.start()
+        if self.channels is not None:
+            await self.channels.start()
+        if self.loop.hooks is not None:
+            await self.loop.hooks.call("gateway_start", {"workspace": str(self.workspace)})
+
+    async def _deliver(self, job: Any, text: str) -> str | None:
+        d = job.delivery or {}
+        if self.channels is None:
+            raise RuntimeError("no channels are enabled for delivery")
+        return await self.channels.deliver(str(d.get("channel")), str(d.get("peer_id") or "default"), text)
+
+    async def _cron_event(self, phase: str, payload: dict[str, Any]) -> None:
+        await self._broadcast_all("cron", {"phase": phase, **payload})
+
     async def shutdown(self, grace_s: float = 10.0) -> None:
         """Stop accepting work, let running turns finish within ``grace_s``, then abort the rest."""
         self.draining = True
         await self._broadcast_all("gateway", {"phase": "draining"})
+        if self.scheduler is not None:
+            await self.scheduler.stop(grace_s=min(grace_s, 5))
+        if self.channels is not None:
+            await self.channels.stop()
+        if self.loop.hooks is not None:
+            await self.loop.hooks.call("gateway_stop", {})
         workers = [rt.worker for rt in self.sessions.values() if rt.worker and not rt.worker.done()]
         for rt in self.sessions.values():
             rt.queue.clear()
@@ -618,7 +657,74 @@ async def dispatch(gw: Gateway, client: ClientInfo, method: str, params: dict[st
         return {"results": [
             {"content": r.entry.content, "origin": r.entry.origin, "file": r.entry.path.name, "score": round(r.score, 3)}
             for r in mem.search(str(params.get("query") or ""), int(params.get("k") or 10))]}
-    if method == "cron.list":
-        return {"jobs": [], "note": "cron scheduling arrives in M4"}
+    if method.startswith("cron."):
+        return await _cron(gw, method, params)
+    if method == "plugins.list":
+        pm = getattr(gw.loop, "plugins", None)
+        return {"plugins": [dict(p.__dict__) for p in (pm.plugins if pm else [])],
+                "hookErrors": list(pm.hooks.errors[-20:]) if pm else []}
+    if method == "channels.list":
+        ch = gw.channels
+        out = []
+        for name, a in (ch.adapters.items() if ch else []):
+            row = {"name": name, "edit": a.supports_edit}
+            if hasattr(a, "pending_pairs"):
+                row["pendingPairs"] = [{"code": c, "chat": chat} for c, chat in a.pending_pairs.items()]
+                row["allowed"] = sorted(a.allowed)
+            out.append(row)
+        return {"channels": out}
+    if method == "channels.pair":
+        a = gw.channels.adapters.get(str(params.get("channel") or "telegram")) if gw.channels else None
+        if a is None or not hasattr(a, "approve_pairing"):
+            raise ProtocolError("not_found", "channel does not support pairing")
+        chat = a.approve_pairing(str(params.get("code") or ""))
+        if chat is None:
+            raise ProtocolError("not_found", "unknown pairing code")
+        return {"approved": chat}
     raise ProtocolError("unknown_method", f"unknown method {method!r}")
 
+
+
+async def _cron(gw: Gateway, method: str, params: dict[str, Any]) -> Any:
+    from coloop.cron.schedule import ScheduleError
+
+    cron = gw.loop.cron
+    if cron is None:
+        raise ProtocolError("unavailable", "cron is disabled (needs session storage)")
+    if method == "cron.list":
+        running = set(gw.scheduler.running) if gw.scheduler else set()
+        return {"jobs": [{**j.to_dict(), "running": j.id in running} for j in cron.list()]}
+    if method == "cron.add":
+        d = params.get("deliverTo")
+        delivery = None
+        if d:
+            ch, _, peer = str(d).partition(":")
+            delivery = {"channel": ch, "peer_id": peer or "default"}
+        try:
+            job = cron.add(str(params.get("schedule") or ""), str(params.get("prompt") or ""),
+                           name=str(params.get("name") or ""), timezone=params.get("timezone") or None,
+                           session_mode=str(params.get("sessionMode") or "fresh"), model=params.get("model") or None,
+                           skills=list(params.get("skills") or []), delivery=delivery, created_by="user")
+        except ScheduleError as exc:
+            raise ProtocolError("bad_request", str(exc)) from exc
+        return job.to_dict()
+    job_id = str(params.get("id") or "")
+    if method == "cron.remove":
+        if not cron.remove(job_id):
+            raise ProtocolError("not_found", f"no job {job_id}")
+        return {}
+    if method == "cron.toggle":
+        job = cron.set_enabled(job_id, bool(params.get("enabled", True)))
+        if job is None:
+            raise ProtocolError("not_found", f"no job {job_id}")
+        return job.to_dict()
+    if method == "cron.run":
+        if gw.scheduler is None:
+            raise ProtocolError("unavailable", "scheduler is not running")
+        try:
+            return await gw.scheduler.run_now(job_id)
+        except KeyError as exc:
+            raise ProtocolError("not_found", f"no job {job_id}") from exc
+    if method == "cron.logs":
+        return {"runs": cron.runs(job_id, int(params.get("limit") or 20))}
+    raise ProtocolError("unknown_method", method)

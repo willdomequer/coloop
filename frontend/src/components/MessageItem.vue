@@ -18,6 +18,14 @@ const html = computed(() => (props.item.kind === 'assistant' ? renderMarkdown(pr
     <div class="rlabel">💭 思考</div>{{ item.text }}
   </div>
   <ToolCard v-else-if="item.kind === 'tool'" v-bind="item" />
+  <div v-else-if="item.kind === 'subagent'" class="sub card" :class="item.status">
+    <div class="shead">
+      <span class="dot" />↳ 子任务 {{ item.index + 1 }} <span class="muted">{{ item.task }}</span>
+      <span class="spacer" /><span class="tag" :class="{ ok: item.status === 'ok', err: item.status === 'failed' }">{{ item.status }}</span>
+    </div>
+    <div v-if="item.steps.length" class="muted steps">⏺ {{ item.steps.join(' → ') }}</div>
+    <div v-if="item.result" class="sres">{{ item.result }}</div>
+  </div>
   <div v-else class="notice" :class="item.tone">{{ item.text }}</div>
 </template>
 
@@ -34,6 +42,14 @@ const html = computed(() => (props.item.kind === 'assistant' ? renderMarkdown(pr
 .streaming::after { content: '▍'; color: var(--accent); animation: blink 1s steps(1) infinite; }
 .reasoning { color: var(--muted); font-size: 13px; white-space: pre-wrap; margin: 6px 0; padding: 6px 10px; background: var(--bg-2); border-radius: 6px; }
 .rlabel { font-size: 11.5px; margin-bottom: 2px; }
+.sub { margin: 6px 0 6px 16px; padding: 6px 10px; font-size: 13px; }
+.shead { display: flex; gap: 6px; align-items: center; }
+.sub .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.sub.ok .dot { background: var(--ok); }
+.sub.failed .dot { background: var(--err); }
+.sub.running .dot { animation: blink 1s steps(1) infinite; }
+.steps { font-size: 12px; margin-top: 2px; }
+.sres { white-space: pre-wrap; margin-top: 4px; max-height: 160px; overflow: auto; color: var(--text); }
 .notice { text-align: center; font-size: 12px; color: var(--muted); margin: 8px 0; }
 .notice.error { color: var(--err); }
 @keyframes blink { 50% { opacity: 0; } }

@@ -11,7 +11,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
@@ -56,6 +56,8 @@ class _WsConn:
 def create_app(gw: Gateway, token: str, dist: Path | None = None) -> FastAPI:
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
+        cfg = gw.loop.config
+        await gw.start_services(tick_s=cfg.cron.tick_s, run_timeout_s=cfg.cron.run_timeout_s)
         yield
         await gw.shutdown(grace_s=10.0)  # drain on SIGTERM / Ctrl+C
 
@@ -66,6 +68,14 @@ def create_app(gw: Gateway, token: str, dist: Path | None = None) -> FastAPI:
     @app.get("/api/health")
     async def health() -> JSONResponse:
         return JSONResponse({"ok": True, "protocol": PROTOCOL_VERSION, "draining": gw.draining})
+
+    @app.post("/api/channels/webhook")
+    async def webhook_in(request: Request) -> JSONResponse:
+        ch = gw.channels.adapters.get("webhook") if gw.channels else None
+        if ch is None:
+            return JSONResponse({"error": "webhook channel disabled"}, status_code=404)
+        status, body = await ch.handle_http(await request.body(), request.headers.get("X-Coloop-Signature"))
+        return JSONResponse(body, status_code=status)
 
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket) -> None:

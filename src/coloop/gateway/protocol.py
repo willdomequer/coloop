@@ -18,6 +18,7 @@ from coloop.core.events import (
     RunFinished,
     RunStarted,
     SteerApplied,
+    SubagentEvent,
     ToolFinished,
     ToolStarted,
 )
@@ -36,10 +37,12 @@ METHODS = (
     "agent.wait",
     "approval.respond", "approval.list_pending", "clarify.respond",
     "config.get", "config.set", "models.list",
-    "skills.list", "skills.view", "memory.list", "memory.search", "cron.list",
+    "skills.list", "skills.view", "memory.list", "memory.search",
+    "cron.list", "cron.add", "cron.remove", "cron.toggle", "cron.run", "cron.logs",
+    "plugins.list", "channels.list", "channels.pair",
 )
 
-EVENTS = ("agent", "approval", "clarify", "compaction", "session", "presence", "gateway")
+EVENTS = ("agent", "approval", "clarify", "compaction", "session", "presence", "gateway", "cron")
 
 
 class ReqFrame(BaseModel):
@@ -73,6 +76,12 @@ def event_frame(event: str, payload: dict[str, Any], seq: int) -> dict[str, Any]
 def agent_payload(ev: Any, session_key: str) -> tuple[str, dict[str, Any]]:
     """Map a RunEvent to ``(event_name, payload)``."""
     base: dict[str, Any] = {"runId": ev.run_id, "sessionKey": session_key}
+    if isinstance(ev, SubagentEvent):
+        _, child = agent_payload(ev.event, session_key)
+        child.pop("sessionKey", None)
+        return "agent", {**base, "stream": "subagent", "depth": ev.meta.get("depth", 1),
+                         "taskIndex": ev.meta.get("task_index", 0), "task": ev.meta.get("task", ""),
+                         "childSession": ev.meta.get("session_id", ""), "child": child}
     if isinstance(ev, RunStarted):
         return "agent", {**base, "stream": "lifecycle", "phase": "start"}
     if isinstance(ev, MessageDelta):

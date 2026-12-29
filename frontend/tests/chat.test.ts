@@ -87,3 +87,17 @@ describe('reasoning deltas', () => {
     expect(c.items[1]).toMatchObject({ kind: 'assistant', text: '答' })
   })
 })
+
+describe('subagent events', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+  it('collects child progress into one item per sub-task', () => {
+    const c = useChatStore()
+    c.reset('s1')
+    const sub = (child: Record<string, unknown>) =>
+      ev('agent', { stream: 'subagent', depth: 1, taskIndex: 0, task: '统计文件', childSession: 'sub-1', child })
+    c.apply(sub({ stream: 'lifecycle', phase: 'start' }))
+    c.apply(sub({ stream: 'tool', phase: 'start', name: 'exec' }))
+    c.apply(sub({ stream: 'lifecycle', phase: 'end', text: '3 个文件' }))
+    expect(c.items).toEqual([{ kind: 'subagent', index: 0, task: '统计文件', session: 'sub-1', status: 'ok', steps: ['exec'], result: '3 个文件' }])
+  })
+})

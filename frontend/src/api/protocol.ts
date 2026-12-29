@@ -10,7 +10,9 @@ export const METHODS = [
   "agent.wait",
   "approval.respond", "approval.list_pending", "clarify.respond",
   "config.get", "config.set", "models.list",
-  "skills.list", "skills.view", "memory.list", "memory.search", "cron.list",
+  "skills.list", "skills.view", "memory.list", "memory.search",
+  "cron.list", "cron.add", "cron.remove", "cron.toggle", "cron.run", "cron.logs",
+  "plugins.list", "channels.list", "channels.pair",
 ] as const
 export type Method = (typeof METHODS)[number]
 
@@ -24,7 +26,7 @@ export interface ResFrame {
 }
 export interface EventFrame<P = Record<string, unknown>> { type: 'event'; event: EventName; seq: number; payload: P }
 export type Frame = ResFrame | EventFrame
-export type EventName = 'agent' | 'approval' | 'clarify' | 'compaction' | 'session' | 'presence' | 'gateway'
+export type EventName = 'agent' | 'approval' | 'clarify' | 'compaction' | 'session' | 'presence' | 'gateway' | 'cron'
 
 export interface Hello {
   server: string; version: string; protocol: number; agents: string[]
@@ -41,6 +43,7 @@ export type AgentEvent =
   | (AgentBase & { stream: 'tool'; phase: 'start'; callId: string; name: string; args: string })
   | (AgentBase & { stream: 'tool'; phase: 'end'; callId: string; ok: boolean; preview: string; durationMs: number })
   | (AgentBase & { stream: 'steer'; text: string })
+  | (AgentBase & { stream: 'subagent'; depth: number; taskIndex: number; task: string; childSession: string; child: Record<string, unknown> })
 
 export interface ApprovalPayload {
   approvalId: string; sessionKey: string; runId: string; callId: string; tool: string

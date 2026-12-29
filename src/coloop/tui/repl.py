@@ -44,7 +44,14 @@ from rich.text import Text
 
 from coloop import __version__
 from coloop.config import load_config, save_config
-from coloop.core.events import ContextCompacted, MessageDelta, RunFinished, ToolFinished, ToolStarted
+from coloop.core.events import (
+    ContextCompacted,
+    MessageDelta,
+    RunFinished,
+    SubagentEvent,
+    ToolFinished,
+    ToolStarted,
+)
 from coloop.core.loop import AgentLoop, RunContext, restore_session
 from coloop.llm.base import Provider
 from coloop.llm.providers import (
@@ -684,6 +691,9 @@ class Repl:
         printed_text = False
         names: dict[str, str] = {}  # call_id -> tool name
         async for ev in self.loop.run(rc, text, abort=abort):
+            if isinstance(ev, SubagentEvent):
+                self._render_subagent(ev)
+                continue
             if isinstance(ev, MessageDelta):
                 self.console.print(ev.text, end="", markup=False, highlight=False, soft_wrap=True)
                 printed_text = True
@@ -728,6 +738,26 @@ class Repl:
                 detail = escape(str(getattr(ev, "error", getattr(ev, "reason", ""))))
                 self.console.print(f"[red]{ev.kind}: {detail}[/red]")
                 self.console.print()
+
+    def _render_subagent(self, ev: SubagentEvent) -> None:
+        """Child-run progress as an indented tree: start, tool calls, result."""
+        child, meta = ev.event, ev.meta
+        pad = "  " * int(meta.get("depth", 1))
+        tag = f"[{int(meta.get('task_index', 0)) + 1}]"
+        if child.kind == "run_started":
+            self.console.print(f"[dim]{pad}↳ 子任务 {tag} {escape(str(meta.get('task', ''))[:80])}[/dim]")
+        elif isinstance(child, ToolStarted):
+            self.console.print(f"[dim]{pad}  ⏺ {escape(child.name)}  {escape(child.args_summary[:80])}[/dim]")
+        elif isinstance(child, ToolFinished) and not child.ok:
+            self.console.print(f"[red]{pad}  ↳ failed {escape(child.result_preview[:80])}[/red]")
+        elif isinstance(child, RunFinished):
+            text = " ".join(child.text.split())[:100]
+            self.console.print(f"[dim]{pad}  ✓ {tag} {escape(text)}[/dim]")
+        elif child.kind in ("run_failed", "run_aborted"):
+            detail = getattr(child, "error", "") or getattr(child, "reason", "")
+            self.console.print(f"[red]{pad}  ✗ {tag} {escape(str(detail)[:100])}[/red]")
+        elif isinstance(child, SubagentEvent):  # grandchild events: nest one level deeper
+            self._render_subagent(child)
 
     async def run(self, resume_id: str | None = None) -> None:
         started = time.monotonic()

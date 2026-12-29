@@ -1,6 +1,6 @@
 # Coloop
 
-个人 AI 智能体运行时（Python 3.12+）。核心是一个异步 Agent Loop + 工具系统，目前处于 **M3 阶段**：CLI 可内嵌运行，也可连接常驻 Gateway（WebSocket 协议 + Vue 3 Web 控制台，多客户端共享会话、会话队列四模式）；已具备 SQLite 会话持久化、危险命令审批与硬红线拦截、上下文 checkpoint 压缩、Anthropic/Ollama 适配、跨会话长期记忆（带来源标记）、Skills、历史会话检索、任务清单与向用户提问；后续里程碑将加入 Cron、子智能体、插件/通道与可观测。
+个人 AI 智能体运行时（Python 3.12+）。核心是一个异步 Agent Loop + 工具系统，目前处于 **M4 阶段**：CLI 可内嵌运行，也可连接常驻 Gateway（WebSocket 协议 + Vue 3 Web 控制台，多客户端共享会话、会话队列四模式）；已具备 SQLite 会话持久化、危险命令审批与硬红线拦截、上下文 checkpoint 压缩、Anthropic/Ollama 适配、跨会话长期记忆（带来源标记）、Skills、历史会话检索、任务清单与向用户提问；定时任务（Cron）、并行子智能体、插件系统（工具/Provider/通道/钩子）、Telegram 与 Webhook 通道；后续里程碑将加入可观测与沙箱。
 
 ![](docs/coloop-cli.png)
 
@@ -94,6 +94,10 @@ workshop = false           # 允许 agent 用 skill_manage 在 ~/.coloop/skills/
 | `coloop chat --remote [--url WS] [--resume=ID]` | 用同样的终端界面连接 Gateway |
 | `coloop sessions [-n N] [-w DIR]` | 列出已保存的会话（最新在前） |
 | `coloop audit [-n N]` | 查看审计账本：工具调用、审批结果、策略拒绝（不含命令内容） |
+| `coloop cron list` / `add SCHEDULE PROMPT [-n NAME] [--tz TZ] [-d channel:peer] [-m SPEC] [--skill S] [--persistent]` | 管理定时任务（由运行中的 Gateway 执行） |
+| `coloop cron remove ID` / `enable ID [--off]` / `run ID` / `logs ID` | 删除、启停、立即在本进程跑一次、查看最近运行 |
+| `coloop plugin list [-w DIR]` | 发现并加载插件，显示每个插件注册的工具 / Provider / 通道 / 钩子 |
+| `coloop channels list` / `coloop channels pair CODE` | 查看 Gateway 的通道与待批准的 Telegram 配对码 / 批准配对 |
 | `coloop version` | 打印版本 |
 
 常用选项：
@@ -246,6 +250,86 @@ requires_tools: [exec]     # 可选：缺少这些工具时隐藏该技能
 | `todo` | 多步任务的清单，chat 中显示为 ☐ / ◐ / ☑ |
 | `clarify` | 向你提问并等待回答（有选项时弹选择器，可选“其他…”自己输入）；`coloop run` 非交互时让模型自行假设并说明 |
 
+## 定时任务（Cron）
+
+- 调度表达式：5 段 cron（`*/5 * * * *`）、`@daily` / `@hourly` 等别名、`every 30m` / `every 2h`、一次性 `@once 2026-12-31T09:00`；可加 `--tz Asia/Shanghai`。
+- 可在对话里让 agent 自己建（工具 `cron_add` / `cron_list` / `cron_remove`；本轮读过网络内容时拒绝建任务，防注入），或用 `coloop cron add`。
+- 任务只在 `coloop gateway start` 运行时执行：每 15 s 检查一次；Gateway 停机期间错过的多次只补跑一次；上一次没跑完不会重入；单次超时 900 s。
+- 每次运行默认用新会话（`--persistent` 则沿用同一会话），结果记录在 `cron_runs`，`-d webhook:default` / `-d telegram:<chat>` 把结果推送到通道。Web 控制台“定时”页可新建、启停、删除、立即运行并查看最近结果。
+
+## 子智能体（`delegate_task`）
+
+- 模型可用 `delegate_task` 把多个独立子任务交给子智能体并行完成，每个子智能体有独立会话（`kind=subagent`）和精简上下文，只把最终结论交回父任务。
+- 限制：嵌套深度 2、单次并行 4、全局并发 8、每个子任务最多 15 轮、超时 600 s；子智能体的权限模式不会比父任务更宽。
+- 子智能体的工具调用以子卡片流式显示在父对话中；子任务触发的审批会出现在**父会话**（摘要前缀 `[子任务]`），由你在原对话里批准。
+
+## 插件
+
+插件是一个目录 `<name>/plugin.py`，声明 `NAME`、`VERSION`、`REQUIRES_COLOOP`，实现 `setup(api)`。加载顺序：Python entry points（组 `coloop.plugins`）→ `~/.coloop/plugins/` → `<workspace>/.coloop/plugins/`，同名以先加载者为准；单个插件出错不影响其他插件，半注册的工具会回滚。
+
+- `api.register_tool` / `register_provider` / `register_channel` / `register_web_search`，`api.on(hook, fn)` 挂钩子：`before_model_resolve`、`before_prompt_build`、`before_tool_call`（可拦截或改参数）、`after_tool_call`、`message_received`、`message_sending`、`agent_end`、`session_start/end`、`gateway_start/stop`。
+- 未列入 `[plugins] trusted` 的插件工具一律按 `external` 能力处理（需审批）；默认不允许覆盖内置工具。
+- 示例：`cp -r examples/plugins/hello-time ~/.coloop/plugins/`（`world_clock` 工具、提示词钩子、命令拦截钩子），再 `coloop plugin list` 查看。
+
+```toml
+[plugins]
+trusted = ["hello-time"]
+# only = ["hello-time"]  disabled = []  allow_tool_override = false
+
+[plugins.config.hello-time]
+block_commands = ["shutdown"]
+```
+
+## 通道（Telegram / Webhook / 企业微信）
+
+通道随 Gateway 启动，每个对端一个独立会话（`ch-<channel>-<peer>`），回复流式编辑（Telegram）或在结束时推送（Webhook）。需要审批时，Telegram 弹出按钮，Webhook/文本回复「允许」放行，其他回复视为拒绝。
+
+```toml
+[channels.telegram]
+enabled = true
+token_env = "TELEGRAM_BOT_TOKEN"
+allow_from = ["123456789"]   # 允许的 chat id；为空时新会话会收到 6 位配对码，用 `coloop channels pair CODE` 批准
+
+[channels.webhook]
+enabled = true
+secret_env = "COLOOP_WEBHOOK_SECRET"          # HMAC-SHA256 密钥（入站校验 + 出站签名）
+outbound_url = "https://example.com/coloop"   # 回复与定时结果推送地址
+# targets = { ops = "https://example.com/ops" }   # 按 peer 覆盖
+```
+
+- 入站：`POST /api/channels/webhook`，body `{"peer_id": "...", "text": "..."}`，头 `X-Coloop-Signature: sha256=<hex>`，返回 202。
+- 出站：POST `{"peer_id", "text", "kind", "ts"}`，同样带签名头。
+- Telegram 使用长轮询（无需公网地址），网络错误自动退避重试；超过 4096 字自动分段。
+
+### 企业微信（插件 `examples/plugins/wecom`）
+
+走企业微信“智能机器人”的**长连接**模式：Coloop 主动连 `wss://openws.work.weixin.qq.com`，不需要公网地址，也不用处理消息加解密。
+
+1. 企业微信管理后台创建智能机器人 → 开启「API 模式」→ 连接方式选「长连接」，拿到 Bot ID 与 Secret（切到长连接后原来的回调 URL 会失效）。
+2. 安装并配置：
+
+```bash
+cp -r examples/plugins/wecom ~/.coloop/plugins/
+export WECOM_BOT_ID=... WECOM_BOT_SECRET=...
+coloop plugin list            # 应显示 wecom loaded · channels: wecom
+coloop gateway start
+```
+
+```toml
+[plugins.config.wecom]
+allow_from = ["zhangsan"]     # 允许的 userid；["*"] = 所有能看到机器人的人；为空时新用户收到配对码
+welcome = "你好，我是 Coloop"   # 用户打开单聊时的欢迎语（可选）
+edit_interval_s = 2.5          # 流式刷新最小间隔（平台限制每个会话 30 条/分钟）
+```
+
+- 单聊的会话键是 `ch-wecom-<userid>`，群聊（@机器人）是 `ch-wecom-<chatid>`，群里的 @ 前缀会去掉；引用的消息以 `>` 引文附在前面；语音按转写文字处理，图片/文件暂不支持。
+- 收到消息先显示“思考中…”，回答在同一条消息里流式更新，结束时只发一次 `finish`；超过 20480 字节自动分条；单条流超过平台的 10 分钟上限时，最终答案另起一条发送。
+- 新用户的配对码用 `coloop channels pair CODE --channel wecom` 批准；审批提示用文字回复「允许」放行。
+- 定时任务推送：`coloop cron add ... -d wecom:<userid>`（或 `wecom:<chatid>`），走主动推送 `aibot_send_msg`。
+- 心跳每 30 秒一次，断线指数退避重连；凭证错误或同一机器人在别处登录（被挤下线）时停止重连，避免与另一个实例互踢。
+
+其他相关配置（括号内为默认值）：`[cron] enabled tick_s(15) run_timeout_s(900)`，`[subagents] enabled max_depth(2) max_parallel(4) max_global(8) max_turns(15) timeout_s(600)`。
+
 ## 会话持久化与上下文压缩
 
 - 每条消息（含工具调用与结果）实时写入 `~/.coloop/state.db`（SQLite，WAL）。进程崩溃最多丢失正在进行的那一轮。
@@ -306,17 +390,18 @@ requires_tools: [exec]     # 可选：缺少这些工具时隐藏该技能
 ~/.coloop/
 ├── coloop.toml   # 配置（含 gateway token，权限 0600）
 ├── gateway.json  # 运行中 Gateway 的 pid / 地址
-├── state.db      # 会话、消息（含全文索引）、运行记录、压缩摘要、审计账本
+├── state.db      # 会话、消息（含全文索引）、运行记录、压缩摘要、审计账本、定时任务与运行记录
 ├── history       # chat 输入历史（prompt_toolkit）
 ├── memory/       # USER.md、MEMORY.md、daily/YYYY-MM-DD.md
-└── skills/       # 个人技能；learned/ 为 skill_manage 写入（含 .history 版本）
+├── skills/       # 个人技能；learned/ 为 skill_manage 写入（含 .history 版本）
+└── plugins/      # 个人插件：<name>/plugin.py
 ```
 
 ## 开发
 
 ```bash
 uv sync
-uv run pytest -q              # 355 项测试（全离线，FakeProvider + mock HTTP + 本地 uvicorn；自动隔离 COLOOP_HOME）
+uv run pytest -q              # 415 项测试（全离线，FakeProvider + mock HTTP + 本地 uvicorn；自动隔离 COLOOP_HOME）
 uv run ruff check src tests
 uv run coloop --help
 ```
@@ -325,16 +410,20 @@ uv run coloop --help
 
 ```
 src/coloop/
-├── cli.py            # init / run / chat / gateway / dashboard / sessions / audit
+├── cli.py            # init / run / chat / gateway / dashboard / sessions / audit / cron / plugin / channels
 ├── gateway/          # protocol（帧/事件映射）, runtime（会话队列、审批路由、广播）, app（FastAPI WS + 静态）, server, client
 ├── config.py paths.py
-├── core/             # loop, events, errors, budget, prompt, context, compaction
+├── core/             # loop, events, errors, budget, prompt, context, compaction, usage
+├── cron/             # schedule（表达式解析）, store, scheduler
+├── subagents/        # spawn（delegate_task、SubagentManager 限额）
+├── plugins/          # hooks（HookBus）, api（PluginAPI）, loader（发现 / 版本 / 隔离）
+├── channels/         # base, webhook（HMAC）, telegram（长轮询 / 配对）, router（对端会话 / 审批 / 推送）
 ├── llm/              # base(FakeProvider), openai_compat, anthropic, ollama, providers, router, tokens
 ├── memory/           # store（MEMORY/USER/daily、来源、检索、触发词）
 ├── skills/           # loader（SKILL.md、多来源优先级）, builtin/
 ├── security/         # rules（命令分析）, policy（模式 × 能力 → 允许/拒绝/询问）
 ├── sessions/         # db（schema + 迁移）, repo（SessionStore）
-├── tools/            # base(@tool), registry, executor, approval, builtin/{files,shell,web,memory,skills,agent}
+├── tools/            # base(@tool), registry, executor, approval, builtin/{files,shell,web,memory,skills,agent,cron_tool}
 ├── tui/              # repl, remote（--remote 客户端）, banner, widgets（命令菜单 / 选择器）
 └── web/dist/         # 构建好的 Vue 控制台（npm run build 生成）
 frontend/             # Vue 3 + TypeScript + Vite + Pinia + vue-router 源码与 vitest 测试
@@ -343,7 +432,7 @@ tests/                # pytest，FakeProvider 驱动，无网络
 
 新增工具：用 `@tool(name=..., description=..., capability="read|write|exec|network")` 装饰 `async def fn(ctx: ToolContext, args: BaseModel) -> str`，然后在 `tools/builtin/__init__.py` 的 `register_all()` 里 `registry.register(fn)`。
 
-## 当前阶段与限制（M3）
+## 当前阶段与限制（M4）
 
 - 规则引擎只管“写/删/提权”类危险；`exec` **读取**工作区外的文件（如 `cat ~/.zshrc`）在 `auto` 模式下不拦截。需要更严格时用 `ask` 模式。
 - 规则是静态模式匹配，不是沙箱：脚本内部的危险操作（如 `python cleanup.py` 里删文件）无法识别。
@@ -352,7 +441,11 @@ tests/                # pytest，FakeProvider 驱动，无网络
 - Gateway 只服务一个工作区（`-w`），所有会话共用它；多工作区、远程访问的 TLS/可信代理留到后续阶段。
 - 权限模式与模型是 Gateway 级设置（权限可按会话覆盖，下一次运行生效）；`/model` 在远程模式下会影响所有客户端。
 - Web 控制台的 Markdown 只支持常用子集（标题、列表、代码、粗斜体、链接），表格等按普通文本显示。
-- Cron、Telegram/Webhook 通道、子智能体在 M4。
+- Telegram / 企业微信的配对批准只保存在内存中，Gateway 重启后需重新配对；长期允许请写进 `allow_from`。
+- 企业微信插件尚未对接真实企业微信账号验证，只用按官方 SDK 协议实现的本地模拟服务端测试过；审批暂用文字回复，没有用模板卡片按钮。
+- 插件与 Gateway 同进程运行，没有沙箱；“不可信插件工具需审批”只约束工具调用，不约束插件自身的 `setup` 代码。只安装你信任的插件。
+- Webhook 回复在整轮结束后一次性推送，不做流式。
+- 子智能体与父任务共用同一个工作区，并行写同一文件时没有锁。
 - `web_fetch` 为简单 HTML 转文本，无 JS 渲染。
 
 ## 许可证

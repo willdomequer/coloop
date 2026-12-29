@@ -30,6 +30,7 @@ from coloop.core.events import (
     RunFinished,
     RunStarted,
     SteerApplied,
+    SubagentEvent,
     ToolFinished,
     ToolStarted,
 )
@@ -82,6 +83,7 @@ class RunContext:
     network_used: bool = False  # a network tool ran in the current run → memory writes are untrusted
     token_scale: float = 1.0  # provider-reported / estimated tokens, learned from usage
     inbox: list[str] = field(default_factory=list)  # steer messages, injected before the next model call
+    plugin_context: tuple[str, str] = ("", "")  # (prepend, append) from before_prompt_build hooks, per run
 
 
 class AgentLoop:
@@ -108,6 +110,10 @@ class AgentLoop:
         self.memory = memory
         self.skills = skills
         self.clarify_handler: Any = None  # async (question, options) -> answer | None; set by interactive UIs
+        self.cron: Any = None  # CronStore, exposed to cron_* tools
+        self.subagents: Any = None  # SubagentManager, exposed to delegate_task
+        self.plugins: Any = None  # plugins.loader.PluginManager (for listing)
+        self._hooks: Any = None  # plugins.hooks.HookBus (see the `hooks` property)
         self.approvals = approvals
         if approvals is not None and approvals.store is None:
             approvals.store = store
@@ -115,6 +121,15 @@ class AgentLoop:
         self.compactor = compactor or CheckpointCompactor(protect_last_n=self.config.context.protect_last_n)
         self.meter = UsageMeter()  # process-wide: API time, tokens per model, code changes
         self._metered = MeteredRouter(lambda: self.router, self.meter)
+
+    @property
+    def hooks(self) -> Any:
+        return self._hooks
+
+    @hooks.setter
+    def hooks(self, bus: Any) -> None:
+        self._hooks = bus
+        self.executor.hooks = bus
 
     # ------------------------------------------------------------------ helpers
     def _record(self, rc: RunContext, msg: dict[str, Any]) -> None:
@@ -156,6 +171,9 @@ class AgentLoop:
         self.prompt_builder.memory_block = rc.memory_snapshot or ""
         self.prompt_builder.skills_block = rc.skills_snapshot or ""
         system = self.prompt_builder.build().text
+        pre, post = rc.plugin_context
+        if pre or post:
+            system = "\n\n".join(x for x in (pre, system, post) if x)
         block = checkpoint_block(rc.checkpoint)
         if block:
             system = f"{system}\n\n{block}"
@@ -235,6 +253,11 @@ class AgentLoop:
             rc.totals["runs"] += 1
             for k in ("turns", "input_tokens", "output_tokens"):
                 rc.totals[k] += usage[k]
+            if self._hooks is not None and self._hooks.has("agent_end"):
+                summary = {"session_id": rc.session_id, "run_id": rid, "status": getattr(final, "kind", "aborted"),
+                           "text": getattr(final, "text", ""), "usage": dict(usage), "model": self.model_spec(rc)}
+                with contextlib.suppress(Exception):
+                    await self._hooks.call("agent_end", summary, {"session_id": rc.session_id})
             if self.store is not None:
                 status = {RunFinished: "ok", RunFailed: "error"}.get(type(final), "aborted")
                 error = getattr(final, "error", None)
@@ -246,6 +269,7 @@ class AgentLoop:
     ) -> AsyncIterator[RunEvent]:
         yield RunStarted(run_id=rid, session_id=rc.session_id)
         rc.network_used = False
+        await self._plugin_prompt(rc)
         self._record(rc, {"role": "user", "content": user_input})
         self._recall(rc, user_input)
 
@@ -361,7 +385,21 @@ class AgentLoop:
                         args_summary=json.dumps(tc.arguments, ensure_ascii=False, default=str)[:200],
                     )
                 started = time.monotonic()
-                results = await self._run_tools(calls, tctx, abort)
+                nested: asyncio.Queue = asyncio.Queue()
+
+                async def emit(ev: Any, meta: dict[str, Any], _q: asyncio.Queue = nested) -> None:
+                    await _q.put(SubagentEvent(run_id=rid, event=ev, meta=meta))
+
+                tctx.extra["emit"] = emit
+                batch = asyncio.ensure_future(self._run_tools(calls, tctx, abort))
+                while not batch.done() or not nested.empty():  # stream child-run events while tools run
+                    getter = asyncio.ensure_future(nested.get())
+                    done, _ = await asyncio.wait({batch, getter}, return_when=asyncio.FIRST_COMPLETED)
+                    if getter in done:
+                        yield getter.result()
+                    else:
+                        getter.cancel()
+                results = batch.result()
                 elapsed_ms = int((time.monotonic() - started) * 1000)
                 rc.network_used = rc.network_used or batch_network
                 if results is None:  # interrupted while tools were running
@@ -397,6 +435,20 @@ class AgentLoop:
             yield RunFinished(run_id=rid, text=text, usage=dict(usage))
             return
 
+    async def _plugin_prompt(self, rc: RunContext) -> None:
+        if self._hooks is None or not self._hooks.has("before_prompt_build"):
+            return
+        pre, post = [], []
+        ctx = {"session_id": rc.session_id, "run_id": rc.run_id, "workspace": str(rc.workspace),
+               "model": self.model_spec(rc)}
+        for _owner, r in await self._hooks.call("before_prompt_build", ctx):
+            if isinstance(r, dict):
+                if isinstance(r.get("prepend"), str):
+                    pre.append(r["prepend"])
+                if isinstance(r.get("append"), str):
+                    post.append(r["append"])
+        rc.plugin_context = ("\n\n".join(pre), "\n\n".join(post))
+
     def _capability(self, name: str) -> str | None:
         t = self.registry.get(name)
         return t.spec.capability if t else None
@@ -405,7 +457,8 @@ class AgentLoop:
         return {
             "meter": self.meter, "memory": self.memory, "skills": self.skills, "store": self.store,
             "clarify": self.clarify_handler, "rc": rc, "untrusted": untrusted,
-            "tool_names": self.registry.names(),
+            "tool_names": self.registry.names(), "cron": self.cron, "subagents": self.subagents,
+            "loop": self,
         }
 
     def _recall(self, rc: RunContext, user_input: str) -> None:

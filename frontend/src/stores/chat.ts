@@ -9,6 +9,7 @@ export type ChatItem =
   | { kind: 'user'; text: string }
   | { kind: 'assistant'; text: string; streaming?: boolean; runId?: string }
   | { kind: 'reasoning'; text: string; streaming?: boolean }
+  | { kind: 'subagent'; index: number; task: string; session: string; status: 'running' | 'ok' | 'failed'; steps: string[]; result: string }
   | { kind: 'tool'; callId: string; name: string; args: string; ok: boolean | null; preview: string; durationMs?: number }
   | { kind: 'notice'; text: string; tone: 'info' | 'error' }
 
@@ -136,6 +137,19 @@ export const useChatStore = defineStore('chat', {
             if (!this.items.some((i) => i.kind === 'tool' && i.ok === null)) this.state = 'streaming'
           }
           break
+        case 'subagent': {
+          const c = e.child as { stream?: string; phase?: string; name?: string; text?: string; error?: string }
+          let item = this.items.find((i) => i.kind === 'subagent' && i.session === e.childSession)
+          if (!item) {
+            item = { kind: 'subagent', index: e.taskIndex, task: e.task, session: e.childSession, status: 'running', steps: [], result: '' }
+            this.items.push(item)
+          }
+          if (item.kind !== 'subagent') break
+          if (c.stream === 'tool' && c.phase === 'start' && c.name) item.steps.push(c.name)
+          else if (c.stream === 'lifecycle' && c.phase === 'end') { item.status = 'ok'; item.result = c.text ?? '' }
+          else if (c.stream === 'lifecycle' && (c.phase === 'error' || c.phase === 'aborted')) { item.status = 'failed'; item.result = c.error ?? c.phase }
+          break
+        }
         case 'steer':
           this.items.push({ kind: 'notice', tone: 'info', text: `已插入当前任务：${e.text}` })
           break

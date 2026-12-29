@@ -76,7 +76,8 @@ async def test_executor_single_call():
     ex = ToolExecutor(reg)
     results = await ex.run_batch(
         [{"id": "c1", "name": "echo", "arguments": {"text": "hi"}}], _ctx())
-    assert results == [ToolResult(call_id="c1", ok=True, content="hi")]
+    assert [(r.call_id, r.ok, r.content) for r in results] == [("c1", True, "hi")]
+    assert isinstance(results[0], ToolResult)
 
 
 async def test_executor_preserves_call_order_when_parallel():

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import tomllib
 from pathlib import Path
+from typing import Any
 
 import tomli_w
 from pydantic import BaseModel, Field
@@ -47,6 +48,50 @@ class StorageConfig(BaseModel):
     fts_tokenizer: str = "trigram"
 
 
+class PluginsConfig(BaseModel):
+    enabled: bool = True
+    only: list[str] | None = None  # load just these plugins (None = all discovered)
+    disabled: list[str] = Field(default_factory=list)
+    trusted: list[str] = Field(default_factory=list)  # keep declared tool capability (else: external → approval)
+    allow_tool_override: bool = False
+    config: dict[str, dict[str, Any]] = Field(default_factory=dict)  # per-plugin settings: [plugins.config.<name>]
+
+
+class CronConfig(BaseModel):
+    enabled: bool = True
+    tick_s: float = 15.0
+    run_timeout_s: float = 900.0
+
+
+class SubagentsConfig(BaseModel):
+    enabled: bool = True
+    max_depth: int = 2
+    max_parallel: int = 4
+    max_global: int = 8
+    max_turns: int = 15
+    timeout_s: float = 600.0
+
+
+class TelegramConfig(BaseModel):
+    enabled: bool = False
+    token_env: str = "TELEGRAM_BOT_TOKEN"
+    allow_from: list[str] = Field(default_factory=list)  # chat ids; empty → pairing code required
+    api_base: str = "https://api.telegram.org"
+    edit_interval_s: float = 1.2
+
+
+class WebhookConfig(BaseModel):
+    enabled: bool = False
+    secret_env: str = "COLOOP_WEBHOOK_SECRET"  # HMAC-SHA256 key for inbound and outbound signatures
+    outbound_url: str = ""  # where replies / cron results are POSTed
+    targets: dict[str, str] = Field(default_factory=dict)  # peer_id -> URL (overrides outbound_url)
+
+
+class ChannelsConfig(BaseModel):
+    telegram: TelegramConfig = Field(default_factory=TelegramConfig)
+    webhook: WebhookConfig = Field(default_factory=WebhookConfig)
+
+
 class GatewayConfig(BaseModel):
     bind: str = "127.0.0.1"  # non-loopback binds require a token (always enforced)
     port: int = 18790
@@ -68,6 +113,10 @@ class ColoopConfig(BaseModel):
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
     skills: SkillsConfig = Field(default_factory=SkillsConfig)
     gateway: GatewayConfig = Field(default_factory=GatewayConfig)
+    plugins: PluginsConfig = Field(default_factory=PluginsConfig)
+    cron: CronConfig = Field(default_factory=CronConfig)
+    subagents: SubagentsConfig = Field(default_factory=SubagentsConfig)
+    channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
 
 
 def config_path() -> Path:
