@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.coloop.cron.mapper.CronMapper">
+
+    <sql id="jobColumns">
+        id, agent_id, name, schedule, timezone, prompt, session_mode, model, skills_json, delivery_json, enabled,
+        next_run_at, last_run_at, last_status, created_by, created_at
+    </sql>
+
+    <insert id="insertJob" parameterType="com.coloop.cron.model.CronJob">
+        INSERT INTO cron_jobs(id, name, schedule, timezone, prompt, session_mode, model, skills_json, delivery_json,
+                              enabled, next_run_at, created_by, created_at)
+        VALUES (#{id}, #{name}, #{schedule}, #{timezone}, #{prompt}, #{sessionMode}, #{model}, #{skillsJson},
+                #{deliveryJson}, 1, #{nextRunAt}, #{createdBy}, #{createdAt})
+    </insert>
+
+    <!-- exact id or prefix (at most two rows, so the service can detect ambiguity) -->
+    <select id="findJobs" resultType="com.coloop.cron.model.CronJob">
+        SELECT <include refid="jobColumns"/> FROM cron_jobs
+        WHERE id = #{id} OR id LIKE #{id} || '%' ORDER BY id LIMIT 2
+    </select>
+
+    <select id="listJobs" resultType="com.coloop.cron.model.CronJob">
+        SELECT <include refid="jobColumns"/> FROM cron_jobs ORDER BY created_at
+    </select>
+
+    <select id="dueJobs" resultType="com.coloop.cron.model.CronJob">
+        SELECT <include refid="jobColumns"/> FROM cron_jobs
+        WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at &lt;= #{now}
+        ORDER BY next_run_at
+    </select>
+
+    <delete id="deleteJob">
+        DELETE FROM cron_jobs WHERE id = #{id}
+    </delete>
+
+    <update id="updateEnabled">
+        UPDATE cron_jobs SET enabled = #{enabled}, next_run_at = #{nextRunAt} WHERE id = #{id}
+    </update>
+
+    <!-- advance next_run_at from now (missed fires collapse into this one); a finished one-shot disables itself -->
+    <update id="markStarted">
+        UPDATE cron_jobs SET next_run_at = #{nextRunAt}, last_run_at = #{ts}, last_status = 'running',
+                             enabled = CASE WHEN #{nextRunAt} IS NULL THEN 0 ELSE enabled END
+        WHERE id = #{id}
+    </update>
+
+    <update id="markManualStarted">
+        UPDATE cron_jobs SET last_run_at = #{ts}, last_status = 'running' WHERE id = #{id}
+    </update>
+
+    <update id="updateLastStatus">
+        UPDATE cron_jobs SET last_status = #{status} WHERE id = #{id}
+    </update>
+
+    <insert id="insertRun" parameterType="com.coloop.cron.model.CronRun" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO cron_runs(job_id, run_id, session_id, started_at, missed)
+        VALUES (#{jobId}, #{runId}, #{sessionId}, #{startedAt}, #{missed})
+    </insert>
+
+    <update id="finishRun" parameterType="com.coloop.cron.model.CronRun">
+        UPDATE cron_runs SET finished_at = #{finishedAt}, status = #{status}, output = #{output}, delivered = #{delivered}
+        WHERE id = #{id}
+    </update>
+
+    <select id="runs" resultType="com.coloop.cron.model.CronRun">
+        SELECT id, job_id, run_id, session_id, started_at, finished_at, status, output, delivered, missed
+        FROM cron_runs WHERE job_id = #{jobId} ORDER BY id DESC LIMIT #{limit}
+    </select>
+</mapper>
