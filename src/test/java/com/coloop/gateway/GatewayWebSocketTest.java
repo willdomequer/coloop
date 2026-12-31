@@ -164,6 +164,12 @@ class GatewayWebSocketTest {
                 HttpResponse.BodyHandlers.ofString());
         assertThat(page.statusCode()).isEqualTo(200);
         assertThat(page.body()).containsAnyOf("Coloop Gateway is running", "<div id=\"app\">");
+        var asset = java.util.regex.Pattern.compile("/assets/[\\w.-]+\\.js").matcher(page.body());
+        if (asset.find()) { // console built → hashed assets are served as static resources
+            var js = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + asset.group())).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(js.statusCode()).isEqualTo(200);
+        }
         var hook = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/channels/webhook"))
                 .POST(HttpRequest.BodyPublishers.ofString("{}")).build(), HttpResponse.BodyHandlers.ofString());
         assertThat(hook.statusCode()).isEqualTo(404); // secret env not set → channel disabled

@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.coloop.common.Json;
 import com.coloop.common.Texts;
@@ -49,7 +50,8 @@ public class CronService {
         return j;
     }
 
-    public synchronized CronJob add(String schedule, String prompt, String name, String timezone, String sessionMode,
+    @Transactional
+    public CronJob add(String schedule, String prompt, String name, String timezone, String sessionMode,
                                     String model, List<String> skills, Map<String, Object> delivery, String createdBy,
                                     Duration minInterval) {
         Schedule.parse(schedule, minInterval == null ? Schedule.MIN_INTERVAL : minInterval); // validate
@@ -99,7 +101,8 @@ public class CronService {
         return mapper.dueJobs(utc(now)).stream().map(CronService::decode).toList();
     }
 
-    public synchronized boolean remove(String id) {
+    @Transactional
+    public boolean remove(String id) {
         CronJob job = get(id);
         if (job == null) {
             return false;
@@ -108,7 +111,8 @@ public class CronService {
         return true;
     }
 
-    public synchronized CronJob setEnabled(String id, boolean enabled) {
+    @Transactional
+    public CronJob setEnabled(String id, boolean enabled) {
         CronJob job = get(id);
         if (job == null) {
             return null;
@@ -119,7 +123,8 @@ public class CronService {
     }
 
     /** Record a run start and advance next_run_at from now (missed fires collapse into this one). */
-    public synchronized long markStarted(CronJob job, String runId, String sessionId, int missed, ZonedDateTime now) {
+    @Transactional
+    public long markStarted(CronJob job, String runId, String sessionId, int missed, ZonedDateTime now) {
         mapper.markStarted(job.getId(), computeNext(job, now), Texts.nowIso());
         CronRun run = CronRun.builder().jobId(job.getId()).runId(runId).sessionId(sessionId)
                 .startedAt(Texts.nowIso()).missed(missed).build();
@@ -127,7 +132,8 @@ public class CronService {
         return run.getId();
     }
 
-    public synchronized long markManualStarted(CronJob job, String runId, String sessionId) {
+    @Transactional
+    public long markManualStarted(CronJob job, String runId, String sessionId) {
         mapper.markManualStarted(job.getId(), Texts.nowIso());
         CronRun run = CronRun.builder().jobId(job.getId()).runId(runId).sessionId(sessionId)
                 .startedAt(Texts.nowIso()).missed(0).build();
@@ -135,7 +141,8 @@ public class CronService {
         return run.getId();
     }
 
-    public synchronized void markFinished(long logId, String jobId, String status, String output, String delivered) {
+    @Transactional
+    public void markFinished(long logId, String jobId, String status, String output, String delivered) {
         mapper.finishRun(CronRun.builder().id(logId).finishedAt(Texts.nowIso()).status(status)
                 .output(Texts.truncate(output, 20_000)).delivered(delivered).build());
         mapper.updateLastStatus(jobId, status);

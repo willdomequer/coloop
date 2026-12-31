@@ -5,7 +5,6 @@ import java.util.Map;
 
 import lombok.Builder;
 import lombok.Getter;
-import lombok.Setter;
 
 /** Tool metadata. {@code argsType} is a plain class whose fields (with initializers as defaults) are the arguments. */
 @Getter
@@ -14,9 +13,8 @@ public class ToolSpec {
     private final String name;
     private final String description;
     private final Class<?> argsType;
-    @Setter
     @Builder.Default
-    private Capability capability = Capability.READ;
+    private final Capability capability = Capability.READ;
     /** null → derived: read/network tools run in parallel, write/exec never */
     private final Boolean parallelSafe;
     @Builder.Default

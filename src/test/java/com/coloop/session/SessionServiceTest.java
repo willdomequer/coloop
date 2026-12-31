@@ -10,9 +10,20 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import com.coloop.TestContext;
+import com.coloop.agent.Loops;
+import com.coloop.agent.event.RunEvent;
+import com.coloop.agent.model.RunContext;
+import com.coloop.agent.service.AgentLoop;
 import com.coloop.audit.service.AuditService;
+import com.coloop.config.ColoopConfig;
+import com.coloop.llm.model.LlmEvent;
+import com.coloop.llm.provider.FakeProvider;
+import com.coloop.llm.provider.ModelRouter;
+import com.coloop.security.ApprovalService;
 import com.coloop.session.model.SearchHit;
 import com.coloop.session.service.SessionService;
+import com.coloop.session.tool.SessionSearchTool;
+import com.coloop.tool.core.ToolRegistry;
 
 class SessionServiceTest extends TestContext {
     @Autowired
@@ -46,5 +57,27 @@ class SessionServiceTest extends TestContext {
         sessions.delete("s1");
         assertThat(sessions.get("s1")).isNull();
         assertThat(sessions.search("coloop", 10, null, null, null)).isEmpty();
+    }
+
+    @Test
+    void loopPersistsRestoresAndSearchesPastSessions(@org.junit.jupiter.api.io.TempDir Path ws) {
+        FakeProvider fake = FakeProvider.of(List.of("网关端口是 18790"),
+                List.of(new LlmEvent.ToolCall("c1", "session_search", Map.of("query", "网关端口", "scope", "others"))),
+                List.of("找到了"));
+        ToolRegistry reg = new ToolRegistry();
+        reg.register(new SessionSearchTool());
+        AgentLoop loop = new AgentLoop(new ModelRouter(Map.entry("fake:m", fake), List.of(), 2, 0), reg, ws,
+                new ColoopConfig(), sessions, new ApprovalService(null, 5, List.of(), null), null, null);
+        RunContext a = RunContext.builder().sessionId("past-1").workspace(ws).build();
+        Loops.run(loop, a, "网关端口是多少");
+
+        RunContext restored = AgentLoop.restore(sessions, RunContext.builder().sessionId("past-1").workspace(ws).build());
+        assertThat(restored.getHistory()).hasSize(2);
+        assertThat(restored.getTotals().get("runs")).isEqualTo(1L);
+
+        List<RunEvent> evs = Loops.run(loop, RunContext.builder().sessionId("now-2").workspace(ws).build(), "之前说的网关端口？");
+        RunEvent.ToolFinished tf = Loops.last(evs, RunEvent.ToolFinished.class);
+        assertThat(tf.resultPreview()).contains("session past-1").contains("«网关端口»是 18790");
+        assertThat(tf.resultPreview()).doesNotContain("this session");
     }
 }

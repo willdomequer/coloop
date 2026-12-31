@@ -38,7 +38,7 @@ public class SessionService {
 
     // ---------------------------------------------------------------- sessions
     @Transactional
-    public synchronized void ensureSession(String id, Path workspace, String title, String agentId, String key,
+    public void ensureSession(String id, Path workspace, String title, String agentId, String key,
                                            String kind) {
         String ts = Texts.nowIso();
         sessionMapper.insertIgnore(SessionEntity.builder().id(id).agentId(agentId == null ? "main" : agentId)
@@ -82,7 +82,7 @@ public class SessionService {
     }
 
     @Transactional
-    public synchronized void delete(String id) {
+    public void delete(String id) {
         messageMapper.deleteFtsOfSession(id);
         sessionMapper.delete(id);
     }
@@ -90,7 +90,7 @@ public class SessionService {
     // ---------------------------------------------------------------- messages
     /** Append one message; returns its seq (1-based, monotonic within the session). */
     @Transactional
-    public synchronized int append(String sessionId, Map<String, Object> msg, String runId) {
+    public int append(String sessionId, Map<String, Object> msg, String runId) {
         String ts = Texts.nowIso();
         int seq = messageMapper.nextSeq(sessionId);
         MessageEntity row = MessageEntity.builder().sessionId(sessionId).seq(seq)

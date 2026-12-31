@@ -64,7 +64,7 @@ public class CronScheduler {
     }
 
     /** How many scheduled fires were skipped before {@code now} (beyond the one being run). */
-    static int countMissed(CronJob job, ZonedDateTime now) {
+    public static int countMissed(CronJob job, ZonedDateTime now) {
         if (job.getNextRunAt() == null) {
             return 0;
         }

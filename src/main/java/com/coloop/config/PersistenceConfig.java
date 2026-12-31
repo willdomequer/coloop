@@ -8,16 +8,19 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.sqlite.SQLiteConfig;
 
 import com.coloop.common.ColoopHome;
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 
 /**
- * SQLite {@code state.db} in the state directory. One shared connection = single writer (the Python edition's
- * locking model); WAL lets the CLI read while a gateway writes. {@code coloop.db} overrides the path (tests).
+ * SQLite {@code state.db} in the state directory. A pool of exactly one connection: each thread (or transaction)
+ * borrows it exclusively, so statements never interleave and there is a single writer per process (the Python
+ * edition's locking model); WAL + busy_timeout let the CLI and a gateway share the file. {@code coloop.db} overrides
+ * the path (tests).
  */
 @Configuration
 public class PersistenceConfig {
@@ -26,23 +29,26 @@ public class PersistenceConfig {
         return ConfigService.load();
     }
 
-    @Bean(destroyMethod = "destroy")
-    public SingleConnectionDataSource dataSource(@Value("${coloop.db:}") String dbOverride) {
+    @Bean(destroyMethod = "close")
+    public HikariDataSource dataSource(@Value("${coloop.db:}") String dbOverride) {
         Path db = dbOverride.isBlank() ? ColoopHome.ensure().resolve("state.db") : Path.of(dbOverride);
         if (!dbOverride.isBlank() && db.getParent() != null) {
             db.getParent().toFile().mkdirs();
         }
-        SQLiteConfig cfg = new SQLiteConfig();
-        cfg.enforceForeignKeys(true);
-        cfg.setJournalMode(SQLiteConfig.JournalMode.WAL);
-        cfg.setBusyTimeout(5000);
-        cfg.setSynchronous(SQLiteConfig.SynchronousMode.NORMAL);
-        SingleConnectionDataSource ds = new SingleConnectionDataSource();
-        ds.setDriverClassName("org.sqlite.JDBC");
-        ds.setUrl("jdbc:sqlite:" + db.toAbsolutePath());
-        ds.setConnectionProperties(cfg.toProperties());
-        ds.setSuppressClose(true);
-        return ds;
+        SQLiteConfig sqlite = new SQLiteConfig();
+        sqlite.enforceForeignKeys(true);
+        sqlite.setJournalMode(SQLiteConfig.JournalMode.WAL);
+        sqlite.setBusyTimeout(5000);
+        sqlite.setSynchronous(SQLiteConfig.SynchronousMode.NORMAL);
+        HikariConfig hc = new HikariConfig();
+        hc.setPoolName("coloop-sqlite");
+        hc.setDriverClassName("org.sqlite.JDBC");
+        hc.setJdbcUrl("jdbc:sqlite:" + db.toAbsolutePath());
+        hc.setDataSourceProperties(sqlite.toProperties());
+        hc.setMaximumPoolSize(1);
+        hc.setMinimumIdle(1);
+        hc.setConnectionTimeout(60_000);
+        return new HikariDataSource(hc);
     }
 
     @Bean

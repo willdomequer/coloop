@@ -11,6 +11,7 @@ import com.coloop.llm.provider.Provider;
 import com.coloop.llm.provider.ProviderFactory;
 import com.coloop.tool.core.Capability;
 import com.coloop.tool.core.Tool;
+import com.coloop.tool.core.ToolSpec;
 import com.coloop.tool.core.ToolRegistry;
 
 import lombok.Getter;
@@ -57,11 +58,24 @@ public class PluginApi {
             }
             registry.remove(name);
         }
-        if (!trusted) {
-            tool.spec().setCapability(Capability.EXTERNAL); // third-party code: its tools go through approval
-        }
-        registry.register(tool);
+        registry.register(trusted ? tool : external(tool)); // third-party code: its tools go through approval
         info.getTools().add(name);
+    }
+
+    /** The same tool with a fixed {@code external} spec (a tool may build a fresh spec on every call). */
+    static <A> Tool<A> external(Tool<A> tool) {
+        ToolSpec spec = tool.spec().toBuilder().capability(Capability.EXTERNAL).build();
+        return new Tool<>() {
+            @Override
+            public ToolSpec spec() {
+                return spec;
+            }
+
+            @Override
+            public String call(com.coloop.tool.core.ToolContext ctx, A args) throws Exception {
+                return tool.call(ctx, args);
+            }
+        };
     }
 
     /** {@code factory(spec)}; models are then addressed as {@code <prefix>:<model>}. */

@@ -418,8 +418,17 @@ public class GatewayService {
                     "phase", "error", "error", summary.get("error")));
         } finally {
             CURRENT_SESSION.remove();
-            rt.rc.getInbox().clear(); // steer text that never reached a safe point is dropped with the run
-            synchronized (rt) {
+            synchronized (rt) { // same lock as chatSend's steer check: nothing slips in between
+                List<String> late = new ArrayList<>();
+                for (String s; (s = rt.rc.getInbox().poll()) != null; ) {
+                    late.add(s);
+                }
+                if (!late.isEmpty() && !"aborted".equals(summary.get("status"))) {
+                    // steer text that arrived after the run's last safe point becomes the next run, not lost
+                    Queued next = new Queued(Texts.newId(), String.join("\n\n", late));
+                    runs.put(next.runId(), new CompletableFuture<>());
+                    rt.queue.addFirst(next);
+                }
                 rt.currentRun = null;
                 rt.abort = null;
             }

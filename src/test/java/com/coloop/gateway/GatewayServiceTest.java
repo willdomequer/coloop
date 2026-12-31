@@ -100,6 +100,22 @@ class GatewayServiceTest {
     }
 
     @Test
+    void steerAfterLastSafePointBecomesNextRun() throws Exception {
+        // the only turn is already streaming its final answer: there is no later safe point in this run
+        FakeProvider fake = new FakeProvider(List.of(List.of("a", "b", "c", "d"), List.of("second")), 100);
+        GatewayService gw = gw(fake);
+        TestConn t = new TestConn("t");
+        var c = gw.attach(t, "t", "");
+        var r1 = send(gw, c, "k", "first", "followup");
+        TestConn.until(() -> !t.agent(p -> "assistant".equals(p.get("stream"))).isEmpty(), 3000);
+        assertThat(send(gw, c, "k", "late words", "steer").get("steered")).isEqualTo(true);
+        assertThat(gw.waitRun((String) r1.get("runId"), 5.0).get("text")).isEqualTo("abcd");
+        TestConn.until(() -> t.agent(p -> "end".equals(p.get("phase"))).size() == 2, 5000);
+        assertThat(t.agent(p -> "end".equals(p.get("phase"))).getLast().get("text")).isEqualTo("second");
+        assertThat(fake.getCalls().get(1).getMessages().getLast().get("content")).isEqualTo("late words");
+    }
+
+    @Test
     void collectMergesOnFlushAndTimeout() throws Exception {
         FakeProvider fake = FakeProvider.of(List.of("merged"), List.of("timed"));
         GatewayService gw = gw(fake);

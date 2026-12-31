@@ -112,11 +112,13 @@ public class PluginService {
                         loaders.add(cl);
                         boolean any = false;
                         for (ColoopPlugin p : ServiceLoader.load(ColoopPlugin.class, cl)) {
-                            if (p.getClass().getClassLoader() != cl || !seen.add(p.name())) {
+                            if (p.getClass().getClassLoader() != cl) {
                                 continue;
                             }
                             any = true;
-                            out.add(new Found(new PluginInfo(p.name(), root.getKey(), jar.toString()), p));
+                            if (seen.add(p.name())) { // an earlier source with the same name wins
+                                out.add(new Found(new PluginInfo(p.name(), root.getKey(), jar.toString()), p));
+                            }
                         }
                         if (!any) {
                             PluginInfo bad = new PluginInfo(jar.getFileName().toString(), root.getKey(), jar.toString());
