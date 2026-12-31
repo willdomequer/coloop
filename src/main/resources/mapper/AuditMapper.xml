@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.coloop.audit.mapper.AuditMapper">
+
+    <insert id="insert" parameterType="com.coloop.audit.model.AuditEntry">
+        INSERT INTO runs_audit(ts, session_id, run_id, kind, tool, verdict, rule, detail)
+        VALUES (#{ts}, #{sessionId}, #{runId}, #{kind}, #{tool}, #{verdict}, #{rule}, #{detail})
+    </insert>
+
+    <select id="latest" resultType="com.coloop.audit.model.AuditEntry">
+        SELECT id, ts, session_id, run_id, kind, tool, verdict, rule, detail
+        FROM runs_audit ORDER BY id DESC LIMIT #{limit}
+    </select>
+</mapper>

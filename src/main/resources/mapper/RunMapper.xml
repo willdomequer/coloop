@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.coloop.session.mapper.RunMapper">
+
+    <insert id="upsertStart" parameterType="com.coloop.session.model.RunEntity">
+        INSERT OR REPLACE INTO runs(id, session_id, status, model, prompt_hash, started_at)
+        VALUES (#{id}, #{sessionId}, #{status}, #{model}, #{promptHash}, #{startedAt})
+    </insert>
+
+    <update id="finish" parameterType="com.coloop.session.model.RunEntity">
+        UPDATE runs SET status = #{status}, input_tokens = #{inputTokens}, output_tokens = #{outputTokens},
+                        turns = #{turns}, error = #{error}, ended_at = #{endedAt}
+        WHERE id = #{id}
+    </update>
+
+    <select id="usageOf" resultType="com.coloop.session.model.UsageTotals">
+        SELECT COUNT(*) AS runs, COALESCE(SUM(input_tokens), 0) AS input_tokens,
+               COALESCE(SUM(output_tokens), 0) AS output_tokens, COALESCE(SUM(turns), 0) AS turns
+        FROM runs WHERE session_id = #{sessionId}
+    </select>
+</mapper>

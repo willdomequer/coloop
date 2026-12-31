@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.coloop.session.mapper.SessionMapper">
+
+    <sql id="columns">
+        s.id, s.agent_id, s.key, s.kind, s.workspace, s.title, s.model_override, s.created_at, s.updated_at,
+        s.archived_at, (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS message_count
+    </sql>
+
+    <insert id="insertIgnore" parameterType="com.coloop.session.model.SessionEntity">
+        INSERT OR IGNORE INTO sessions(id, agent_id, key, kind, workspace, title, created_at, updated_at)
+        VALUES (#{id}, #{agentId}, #{key}, #{kind}, #{workspace}, #{title}, #{createdAt}, #{updatedAt})
+    </insert>
+
+    <update id="fillTitle">
+        UPDATE sessions SET title = #{title} WHERE id = #{id} AND (title IS NULL OR title = '')
+    </update>
+
+    <select id="findById" resultType="com.coloop.session.model.SessionEntity">
+        SELECT <include refid="columns"/> FROM sessions s WHERE s.id = #{id}
+    </select>
+
+    <select id="findByPrefix" resultType="com.coloop.session.model.SessionEntity">
+        SELECT <include refid="columns"/> FROM sessions s
+        WHERE s.id LIKE #{prefix} || '%' AND s.archived_at IS NULL
+        ORDER BY s.updated_at DESC LIMIT #{limit}
+    </select>
+
+    <!-- most recently updated non-empty sessions, optionally for one workspace -->
+    <select id="listRecent" resultType="com.coloop.session.model.SessionEntity">
+        SELECT <include refid="columns"/> FROM sessions s
+        WHERE s.archived_at IS NULL AND EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id)
+        <if test="workspace != null">AND s.workspace = #{workspace}</if>
+        ORDER BY s.updated_at DESC LIMIT #{limit}
+    </select>
+
+    <update id="touch">
+        UPDATE sessions SET updated_at = #{ts} WHERE id = #{id}
+    </update>
+
+    <update id="updateModelOverride">
+        UPDATE sessions SET model_override = #{model} WHERE id = #{id}
+    </update>
+
+    <delete id="delete">
+        DELETE FROM sessions WHERE id = #{id}
+    </delete>
+</mapper>

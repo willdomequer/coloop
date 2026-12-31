@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.coloop.session.mapper.MessageMapper">
+
+    <select id="nextSeq" resultType="int">
+        SELECT COALESCE(MAX(seq), 0) + 1 FROM messages WHERE session_id = #{sessionId}
+    </select>
+
+    <insert id="insert" parameterType="com.coloop.session.model.MessageEntity" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO messages(session_id, seq, role, content_json, tool_call_id, name, origin, run_id, created_at)
+        VALUES (#{sessionId}, #{seq}, #{role}, #{contentJson}, #{toolCallId}, #{name}, #{origin}, #{runId}, #{createdAt})
+    </insert>
+
+    <insert id="insertFts">
+        INSERT INTO messages_fts(rowid, text) VALUES (#{rowid}, #{text})
+    </insert>
+
+    <delete id="deleteFtsOfSession">
+        DELETE FROM messages_fts WHERE rowid IN (SELECT id FROM messages WHERE session_id = #{sessionId})
+    </delete>
+
+    <select id="contentsOf" resultType="string">
+        SELECT content_json FROM messages WHERE session_id = #{sessionId} ORDER BY seq
+    </select>
+
+    <!--
+      Full-text search over raw transcripts (compacted-away turns included). Terms are ANDed: terms of 3+
+      characters use the FTS5 trigram index (match), shorter ones (two-character Chinese words) a LIKE scan.
+    -->
+    <select id="search" parameterType="com.coloop.session.model.SearchQuery"
+            resultType="com.coloop.session.model.MessageEntity">
+        SELECT m.id, m.session_id, m.seq, m.role, m.run_id, m.created_at, m.content_json, s.title
+        FROM messages m JOIN sessions s ON s.id = m.session_id
+        <if test="match != null">JOIN messages_fts f ON f.rowid = m.id</if>
+        <where>
+            <if test="match != null">messages_fts MATCH #{match}</if>
+            <foreach collection="likes" item="like">
+                AND m.content_json LIKE #{like} ESCAPE '\'
+            </foreach>
+            AND m.role IN ('user', 'assistant', 'tool')
+            <if test="sessionId != null">AND m.session_id = #{sessionId}</if>
+            <if test="excludeRunId != null">AND m.run_id IS NOT #{excludeRunId}</if>
+            <if test="excludeSessionId != null">AND m.session_id != #{excludeSessionId}</if>
+        </where>
+        ORDER BY m.id DESC LIMIT #{limit}
+    </select>
+
+    <select id="countFtsTable" resultType="int">
+        SELECT COUNT(*) FROM sqlite_master WHERE name = 'messages_fts'
+    </select>
+
+    <!-- trigram tokenizes CJK; the tokenizer name is validated by the caller (fixed allow-list) -->
+    <update id="createFts">
+        CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(text, tokenize='${tokenizer}')
+    </update>
+
+    <update id="probeTokenizer">
+        CREATE VIRTUAL TABLE temp._probe USING fts5(x, tokenize='${tokenizer}')
+    </update>
+
+    <update id="dropProbe">
+        DROP TABLE IF EXISTS temp._probe
+    </update>
+</mapper>

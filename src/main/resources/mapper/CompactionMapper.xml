@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.coloop.session.mapper.CompactionMapper">
+
+    <insert id="insert" parameterType="com.coloop.session.model.CompactionEntity" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO compactions(session_id, coverage_to_seq, summary, tokens_before, tokens_after, created_at)
+        VALUES (#{sessionId}, #{coverageToSeq}, #{summary}, #{tokensBefore}, #{tokensAfter}, #{createdAt})
+    </insert>
+
+    <select id="latest" resultType="com.coloop.session.model.CompactionEntity">
+        SELECT id, session_id, coverage_to_seq, summary, tokens_before, tokens_after, created_at
+        FROM compactions WHERE session_id = #{sessionId} ORDER BY id DESC LIMIT 1
+    </select>
+
+    <select id="countOf" resultType="int">
+        SELECT COUNT(*) FROM compactions WHERE session_id = #{sessionId}
+    </select>
+</mapper>
