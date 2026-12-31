@@ -720,7 +720,8 @@ def channels_list() -> None:
     if not rows:
         console.print("no channels enabled (see [channels.*] in coloop.toml)")
     for r in rows:
-        console.print(f"[bold]{r['name']}[/bold]", highlight=False)
+        status = f"  [dim]{escape(r['status'])}[/dim]" if r.get("status") else ""
+        console.print(f"[bold]{r['name']}[/bold]{status}", highlight=False)
         if "allowed" in r:
             console.print(f"  allowed: {', '.join(r['allowed']) or '-'}", highlight=False)
             for p in r["pendingPairs"]:

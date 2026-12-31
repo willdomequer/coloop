@@ -7,7 +7,7 @@ events into channel messages:
 * assistant deltas → one reply message, edited at most every ``edit_interval_s`` (adapters with edit
   support) or sent once at the end;
 * approval requests → a message with buttons (telegram) or, for channels without buttons, a text prompt
-  answered by replying ``允许`` / ``拒绝`` (any other reply denies);
+  answered in words (``is_approval``: "允许" / "允许执行" / "ok" allow, anything else denies), acknowledged;
 * ``deliver(channel, peer, text)`` for cron results.
 """
 from __future__ import annotations
@@ -25,6 +25,20 @@ log = logging.getLogger("coloop.channels")
 _SAFE = re.compile(r"[^A-Za-z0-9_.-]")
 
 
+_NEGATIVE = re.compile(r"不|别|拒|否|取消|no|deny|cancel")
+_AFFIRMATIVE = re.compile(r"(?:允许|同意|可以|确认|执行|继续|好的|好|行|吧|的|请|yes|y|ok|okay|allow|approve)+")
+
+
+def is_approval(text: str) -> bool:
+    """Whether a free-text answer to an approval prompt means "allow".
+
+    Punctuation and brackets are ignored ("「允许」执行" → allow); any negation denies; the rest must consist
+    only of affirmative words, so anything unclear is a denial.
+    """
+    t = re.sub(r"[\W_]+", "", text.lower())
+    return bool(t) and not _NEGATIVE.search(t) and _AFFIRMATIVE.fullmatch(t) is not None
+
+
 def session_key(channel: str, peer_id: str) -> str:
     return f"ch-{channel}-{_SAFE.sub('_', peer_id)[:64]}"
 
@@ -37,6 +51,10 @@ class _Reply:
     message_id: str | None = None
     last_edit: float = 0.0
     tools: list[str] = field(default_factory=list)
+    reasoning: str = ""  # thinking of the current round (kept: the last round's, shown with the final answer)
+    round_start: float | None = None  # first / last reasoning delta of the current round
+    round_end: float | None = None
+    reasoning_ms: int = 0
 
 
 class ChannelRouter:
@@ -82,11 +100,13 @@ class ChannelRouter:
                     return
                 if isinstance(r, dict) and isinstance(r.get("text"), str):
                     text = r["text"]
-        if key in self.pending:  # a text answer to an approval prompt
-            aid = self.pending.pop(key)
-            choice = "allow_once" if text.strip().lower() in ("允许", "同意", "yes", "y", "allow", "ok") else "deny"
+        aid = self.pending.pop(key, None)
+        if aid is not None and aid in self.gw.pending:  # a text answer to a still-open approval prompt
+            allow = is_approval(text)
+            note = "已允许，继续执行。" if allow else f"已拒绝（收到的回复：{text.strip()[:30]}）"
+            await self._send(msg.channel, msg.peer_id, Outbound(note, done=True))
             with contextlib.suppress(Exception):
-                self.gw.respond("approval", aid, choice)
+                self.gw.respond("approval", aid, "allow_once" if allow else "deny")
             return
         if text.strip() in ("/new", "/reset"):
             await self.gw.delete_session(key)
@@ -123,6 +143,8 @@ class ChannelRouter:
             await self._agent(channel, peer, p)
         elif ev == "approval" and p.get("phase") == "request":
             await self._approval(channel, peer, key, p)
+        elif ev == "approval" and p.get("phase") == "resolved" and self.pending.get(key) == p.get("approvalId"):
+            del self.pending[key]  # answered elsewhere (web console / CLI)
         elif ev == "clarify" and p.get("phase") == "request":
             with contextlib.suppress(Exception):  # channels answer clarify with "no answer" for now
                 self.gw.respond("clarify", p["clarifyId"], None)
@@ -131,12 +153,20 @@ class ChannelRouter:
         run, stream, phase = p.get("runId", ""), p.get("stream"), p.get("phase")
         adapter = self.adapters[channel]
         rep = self.replies.setdefault(run, _Reply(channel, peer))
-        if stream == "assistant":
+        if stream == "reasoning":
+            now = time.monotonic()
+            rep.round_start = rep.round_start or now
+            rep.round_end = now
+            rep.reasoning += p.get("delta", "")
+            if adapter.supports_edit and time.monotonic() - rep.last_edit >= self.edit_interval_s:
+                await self._flush(rep, final=False)
+        elif stream == "assistant":
             rep.text += p.get("delta", "")
             if adapter.supports_edit and time.monotonic() - rep.last_edit >= self.edit_interval_s:
                 await self._flush(rep, final=False)
         elif stream == "tool" and phase == "start":
             rep.tools.append(p.get("name", ""))
+            rep.reasoning, rep.round_start, rep.round_end = "", None, None  # a tool round is over: think afresh
         elif stream == "lifecycle" and phase in ("end", "error", "aborted"):
             if phase == "end":
                 rep.text = p.get("text") or rep.text
@@ -144,6 +174,8 @@ class ChannelRouter:
                 rep.text = f"{rep.text}\n\n⚠ 出错：{p.get('error', '')}".strip()
             else:
                 rep.text = f"{rep.text}\n\n（已中断）".strip()
+            if rep.reasoning and rep.round_start is not None:
+                rep.reasoning_ms = int(((rep.round_end or rep.round_start) - rep.round_start) * 1000)
             await self._flush(rep, final=True)
             self.replies.pop(run, None)
 
@@ -157,15 +189,16 @@ class ChannelRouter:
                     return
                 if isinstance(r, dict) and isinstance(r.get("text"), str):
                     text = r["text"]
-        if not text.strip():
+        thinking = {"reasoning": rep.reasoning, "reasoning_ms": rep.reasoning_ms} if adapter.supports_reasoning else {}
+        if not text.strip() and not thinking.get("reasoning"):
             return
         rep.last_edit = time.monotonic()
         if adapter.supports_edit:
             if rep.message_id is None:
-                rep.message_id = await self._send(rep.channel, rep.peer, Outbound(text, done=final))
+                rep.message_id = await self._send(rep.channel, rep.peer, Outbound(text, done=final, **thinking))
             else:
                 await self._send(rep.channel, rep.peer,
-                                 Outbound(text, kind="edit", message_id=rep.message_id, done=final))
+                                 Outbound(text, kind="edit", message_id=rep.message_id, done=final, **thinking))
         elif final:
             await self._send(rep.channel, rep.peer, Outbound(text, kind="final", done=True))
 
@@ -179,7 +212,7 @@ class ChannelRouter:
             await self._send(channel, peer, Outbound(text, buttons=buttons, done=True))
         else:
             self.pending[key] = p["approvalId"]
-            await self._send(channel, peer, Outbound(text + "\n回复「允许」执行，其他任何回复视为拒绝。", done=True))
+            await self._send(channel, peer, Outbound(text + "\n回复“允许”继续执行；回复其他任何内容即拒绝。", done=True))
 
     async def _send(self, channel: str, peer: str, msg: Outbound) -> str | None:
         try:

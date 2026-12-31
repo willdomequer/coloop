@@ -30,6 +30,8 @@ class Outbound:
     message_id: str | None = None  # for edits
     buttons: list[tuple[str, str]] = field(default_factory=list)  # (label, callback data)
     done: bool = False  # last update of this message: no further edits will follow
+    reasoning: str = ""  # the model's thinking for this reply (adapters with supports_reasoning show it)
+    reasoning_ms: int = 0  # how long that thinking took
 
 
 InboundFn = Callable[[Inbound], Awaitable[None]]
@@ -38,6 +40,7 @@ InboundFn = Callable[[Inbound], Awaitable[None]]
 class ChannelAdapter(ABC):
     name: str = "channel"
     supports_edit: bool = False
+    supports_reasoning: bool = False  # shows Outbound.reasoning while streaming, folded with the elapsed time when done
 
     @abstractmethod
     async def start(self, inbound: InboundFn) -> None: ...

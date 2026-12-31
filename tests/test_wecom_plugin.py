@@ -19,7 +19,7 @@ from coloop.channels.base import Outbound
 from coloop.channels.router import ChannelRouter
 from coloop.core.loop import AgentLoop
 from coloop.gateway.runtime import Gateway
-from coloop.llm.base import FakeProvider, TextDelta, ToolCallFinished
+from coloop.llm.base import FakeProvider, ReasoningDelta, TextDelta, ToolCallFinished
 from coloop.llm.router import ModelRouter
 from coloop.sessions.repo import SessionStore
 from coloop.tools.approval import ApprovalService
@@ -158,12 +158,13 @@ async def test_wecom_approval_by_text_reply(tmp_path):
     await _until(lambda: any("需要确认" in r["body"]["stream"]["content"] for r in fake.sent()))
     prompt = next(r["body"]["stream"] for r in fake.sent() if "需要确认" in r["body"]["stream"]["content"])
     assert prompt["finish"] and "rm v.txt" in prompt["content"] and "允许" in prompt["content"]
-    rid2 = await fake.push(text_msg("bob", "允许"))
+    rid2 = await fake.push(text_msg("bob", "允许执行"))
     await _settle(gw, "ch-wecom-bob")
     assert not (tmp_path / "v.txt").exists()
     last = fake.sent()[-1]
     assert last["body"]["stream"] == {**last["body"]["stream"], "finish": True, "content": "已删除"}
     assert last["headers"]["req_id"] == rid2
+    assert any(r["body"]["stream"]["content"] == "已允许，继续执行。" for r in fake.sent())
     # no stream is left unfinished
     opened = {r["body"]["stream"]["id"] for r in fake.sent()}
     finished = {r["body"]["stream"]["id"] for r in fake.sent() if r["body"]["stream"]["finish"]}
@@ -258,6 +259,7 @@ async def test_wecom_heartbeat_reconnect_and_kicked():
     await asyncio.wait_for(fake.subscribed.wait(), 5)
     await _until(ch.connected.is_set)
     assert fake.connections == 2
+    assert ch.status() == "connected"
     # another instance took over → disconnected_event, then close: no reconnect
     await fake.push({"msgid": "d1", "msgtype": "event", "event": {"eventtype": "disconnected_event"},
                      "from": {"userid": ""}}, cmd="aibot_event_callback")
@@ -265,7 +267,7 @@ async def test_wecom_heartbeat_reconnect_and_kicked():
     await fake.ws.close()
     await asyncio.wait_for(ch._task, 5)
     await asyncio.sleep(0.2)
-    assert fake.connections == 2
+    assert fake.connections == 2 and ch.status().startswith("stopped")
     await ch.stop()
     srv.close()
 
@@ -281,6 +283,7 @@ async def test_wecom_bad_credentials_stop_retrying():
     await ch.start(inbound)
     await asyncio.wait_for(ch._task, 5)
     assert "40058" in ch.auth_error and fake.connections == 1 and not ch.connected.is_set()
+    assert ch.status().startswith("auth failed")
     await ch.stop()
     srv.close()
 
@@ -303,3 +306,72 @@ def test_setup_needs_credentials(monkeypatch):
     wecom.setup(api)
     ch = api.channels["wecom"]
     assert ch.bot_id == "B" and ch.allowed == {"alice"} and ch.welcome == "hi" and ch.supports_edit
+
+
+class Thinking(FakeProvider):
+    """Streams reasoning, then the answer, with small gaps so the reasoning spans measurable time."""
+
+    async def stream(self, req):
+        for chunk in ["先看", "一下", "文件"]:
+            yield ReasoningDelta(chunk)
+            await asyncio.sleep(0.08)
+        for c in "好":
+            yield TextDelta(c)
+
+
+async def test_wecom_streams_thinking_block_and_folds_with_duration(tmp_path):
+    fake = FakeWeCom()
+    srv, url = await _server(fake)
+    gw = _gateway(tmp_path, Thinking())
+    ch = wecom.WeComChannel("BOT", "SEC", allow_from=["alice"], url=url, edit_interval_s=0.05, thinking_tail_bytes=100)
+    router = ChannelRouter(gw, {"wecom": ch}, edit_interval_s=0.02)
+    await router.start()
+    await asyncio.wait_for(fake.subscribed.wait(), 5)
+    await fake.push(text_msg("alice", "看看"))
+    await _settle(gw, "ch-wecom-alice")
+    contents = [r["body"]["stream"]["content"] for r in fake.sent()]
+    # while thinking: an open <think> block holding the reasoning so far (and the status line)
+    final = contents[-1]
+    mid = [c for c in contents[:-1] if c.startswith("<think>")]
+    assert any("先看" in c and c.endswith("思考中…</think>") for c in mid)  # reasoning scrolls in, status below
+    assert final.startswith("<think>先看一下文件") and "</think>" in final and final.endswith("\n\n好")
+    secs = float(final.split("用时 ")[1].split(" 秒")[0])
+    assert 0.15 <= secs < 2.0          # the reasoning took ~0.16 s of our 0.08 s gaps
+    assert len(contents) - len(set(contents)) >= 0 and contents.count(final) == 1
+    opened = {r["body"]["stream"]["id"] for r in fake.sent()}
+    finished = {r["body"]["stream"]["id"] for r in fake.sent() if r["body"]["stream"]["finish"]}
+    assert opened == finished  # one stream, ended exactly once
+    await router.stop()
+    srv.close()
+
+
+def test_render_limits_thinking_tail_and_handles_no_thinking():
+    ch = wecom.WeComChannel("BOT", "SEC", thinking_tail_bytes=5)
+    out = ch.render("答案", "0123456789", "思考中…", 2300, True)
+    assert out.startswith("<think>56789") and "0123" not in out and "用时 2.3 秒" in out and out.endswith("\n\n答案")
+    out = ch.render("答案", "0123456789", "思考中…", 0, False)
+    assert out == "<think>56789\n\n思考中…</think>\n\n答案"
+    assert ch.render("答案", "想法", "思考中…", 100, False) == "<think>想法\n\n思考中…</think>\n\n答案"
+    off = wecom.WeComChannel("BOT", "SEC", show_thinking=False)
+    assert off.render("答案", "想法", "思考中…", 100, False) == "答案"
+    assert off.render("", "", "思考中…", 0, False) == "思考中…"
+
+
+async def test_router_keeps_only_last_round_thinking(tmp_path):
+    """Reasoning of a tool round is dropped when the next round starts; the final answer folds the last one."""
+    fake = FakeWeCom()
+    srv, url = await _server(fake)
+    gw = _gateway(tmp_path, FakeProvider([
+        [ReasoningDelta("第一轮想法"), TextDelta("x"), ToolCallFinished("c1", "exec", {"command": "echo hi"})],
+        [ReasoningDelta("第二轮想法"), TextDelta("最终回答")],
+    ]))
+    ch = wecom.WeComChannel("BOT", "SEC", allow_from=["alice"], url=url, edit_interval_s=0.05)
+    router = ChannelRouter(gw, {"wecom": ch}, edit_interval_s=0.01)
+    await router.start()
+    await asyncio.wait_for(fake.subscribed.wait(), 5)
+    await fake.push(text_msg("alice", "跑一下"))
+    await _settle(gw, "ch-wecom-alice")
+    final = fake.sent()[-1]["body"]["stream"]["content"]
+    assert "第二轮想法" in final and "第一轮想法" not in final and final.endswith("最终回答")
+    await router.stop()
+    srv.close()

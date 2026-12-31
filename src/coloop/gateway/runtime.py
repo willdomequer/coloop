@@ -668,6 +668,8 @@ async def dispatch(gw: Gateway, client: ClientInfo, method: str, params: dict[st
         out = []
         for name, a in (ch.adapters.items() if ch else []):
             row = {"name": name, "edit": a.supports_edit}
+            if callable(getattr(a, "status", None)):
+                row["status"] = str(a.status())
             if hasattr(a, "pending_pairs"):
                 row["pendingPairs"] = [{"code": c, "chat": chat} for c, chat in a.pending_pairs.items()]
                 row["allowed"] = sorted(a.allowed)

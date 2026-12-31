@@ -10,7 +10,7 @@ import pytest
 pytest.importorskip("fastapi")
 
 from coloop.channels.base import Outbound
-from coloop.channels.router import ChannelRouter, session_key
+from coloop.channels.router import ChannelRouter, is_approval, session_key
 from coloop.channels.telegram import TelegramChannel
 from coloop.channels.webhook import SIG_HEADER, WebhookChannel, sign, verify
 from coloop.core.loop import AgentLoop
@@ -51,6 +51,16 @@ async def _settle(gw, key, timeout=5.0):
         rt = gw.sessions.get(key)
         if rt is not None and rt.current_run is None and not rt.queue:
             return
+
+
+@pytest.mark.parametrize("text", ["允许", "允许执行", "「允许」执行", " 允许。", "好的，允许", "同意", "OK", "y", "可以执行"])
+def test_is_approval_accepts(text):
+    assert is_approval(text)
+
+
+@pytest.mark.parametrize("text", ["不允许", "别执行", "拒绝", "no", "允许吗？不", "删吧", "", "  ", "先等等", "cancel"])
+def test_is_approval_rejects(text):
+    assert not is_approval(text)
 
 
 def test_sign_verify():
@@ -99,11 +109,11 @@ async def test_webhook_approval_by_text_reply(tmp_path):
         if box.posts:
             break
     assert "需要确认" in box.posts[0][0]["text"] and "rm v.txt" in box.posts[0][0]["text"]
-    await say("允许")
+    await say("「允许」执行")  # regression: a live user replied with the prompt's wording
     await _settle(gw, "ch-webhook-bob")
     await asyncio.sleep(0.05)
     assert not (tmp_path / "v.txt").exists()
-    assert box.posts[-1][0]["text"] == "已删除"
+    assert [p[0]["text"] for p in box.posts[1:]] == ["已允许，继续执行。", "已删除"]
     await router.stop()
 
 
@@ -228,3 +238,44 @@ async def test_telegram_poller_does_not_spin_on_empty_updates():
     await asyncio.sleep(0.5)
     await tg.stop()
     assert got == ["hi"] and len(calls) <= 3 and tg._offset == 2
+
+
+async def test_timed_out_approval_does_not_swallow_next_message(tmp_path):
+    (tmp_path / "v.txt").write_text("x")
+    gw = _gateway(tmp_path, [[ToolCallFinished("c1", "exec", {"command": "rm v.txt"})], ["没删"], ["你好呀"]])
+    gw.loop.approvals.timeout_s = 0.2
+    box = Outbox()
+    wh = WebhookChannel(SECRET, "http://hook.test/reply", client=httpx.AsyncClient(transport=httpx.MockTransport(box.handler)))
+    router = ChannelRouter(gw, {"webhook": wh})
+    await router.start()
+
+    async def say(text):
+        b = json.dumps({"peer_id": "carol", "text": text}).encode()
+        assert (await wh.handle_http(b, sign(SECRET, b)))[0] == 202
+
+    await say("删掉 v.txt")
+    await _settle(gw, "ch-webhook-carol")
+    await asyncio.sleep(0.05)
+    assert (tmp_path / "v.txt").exists() and box.posts[-1][0]["text"] == "没删"
+    await say("打个招呼")  # must start a new turn, not be read as the expired approval's answer
+    await _settle(gw, "ch-webhook-carol")
+    await asyncio.sleep(0.05)
+    assert box.posts[-1][0]["text"] == "你好呀" and not any("已拒绝" in p[0]["text"] for p in box.posts)
+    await router.stop()
+
+
+async def test_webhook_does_not_show_reasoning(tmp_path):
+    from coloop.channels.base import Outbound as _Out
+    from coloop.llm.base import ReasoningDelta as _RD
+    gw = _gateway(tmp_path, [[_RD("内部思考"), "你好"]])
+    box = Outbox()
+    wh = WebhookChannel(SECRET, "http://hook.test/reply", client=httpx.AsyncClient(transport=httpx.MockTransport(box.handler)))
+    router = ChannelRouter(gw, {"webhook": wh})
+    await router.start()
+    b = json.dumps({"peer_id": "dave", "text": "hi"}).encode()
+    await wh.handle_http(b, sign(SECRET, b))
+    await _settle(gw, "ch-webhook-dave")
+    await asyncio.sleep(0.05)
+    assert box.posts[-1][0]["text"] == "你好" and "内部思考" not in box.posts[-1][0]["text"]
+    assert wh.supports_reasoning is False and _Out("x").reasoning == ""
+    await router.stop()

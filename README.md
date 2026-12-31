@@ -282,7 +282,7 @@ block_commands = ["shutdown"]
 
 ## 通道（Telegram / Webhook / 企业微信）
 
-通道随 Gateway 启动，每个对端一个独立会话（`ch-<channel>-<peer>`），回复流式编辑（Telegram）或在结束时推送（Webhook）。需要审批时，Telegram 弹出按钮，Webhook/文本回复「允许」放行，其他回复视为拒绝。
+通道随 Gateway 启动，每个对端一个独立会话（`ch-<channel>-<peer>`），回复流式编辑（Telegram）或在结束时推送（Webhook）。需要审批时，Telegram 弹出按钮；其他通道用文字回答：“允许”“允许执行”“同意”“ok”等（忽略标点）放行，含否定词或意思不明确的一律视为拒绝，并回一条“已允许 / 已拒绝（收到的回复：…）”确认。
 
 ```toml
 [channels.telegram]
@@ -323,8 +323,9 @@ edit_interval_s = 2.5          # 流式刷新最小间隔（平台限制每个�
 ```
 
 - 单聊的会话键是 `ch-wecom-<userid>`，群聊（@机器人）是 `ch-wecom-<chatid>`，群里的 @ 前缀会去掉；引用的消息以 `>` 引文附在前面；语音按转写文字处理，图片/文件暂不支持。
+- 模型的思考过程放在 `<think>` 块里随流式滚动显示（只显示最近约 600 字节，使思考区保持在 300px 左右高度，可用 `thinking_tail_bytes` 调整，`show_thinking = false` 关闭）；答完后思考块折叠，并附“已完成思考，用时 N 秒”。有工具调用时只保留最后一轮的思考。
 - 收到消息先显示“思考中…”，回答在同一条消息里流式更新，结束时只发一次 `finish`；超过 20480 字节自动分条；单条流超过平台的 10 分钟上限时，最终答案另起一条发送。
-- 新用户的配对码用 `coloop channels pair CODE --channel wecom` 批准；审批提示用文字回复「允许」放行。
+- 新用户的配对码用 `coloop channels pair CODE --channel wecom` 批准；审批用文字回答（同上）。
 - 定时任务推送：`coloop cron add ... -d wecom:<userid>`（或 `wecom:<chatid>`），走主动推送 `aibot_send_msg`。
 - 心跳每 30 秒一次，断线指数退避重连；凭证错误或同一机器人在别处登录（被挤下线）时停止重连，避免与另一个实例互踢。
 
@@ -401,7 +402,7 @@ edit_interval_s = 2.5          # 流式刷新最小间隔（平台限制每个�
 
 ```bash
 uv sync
-uv run pytest -q              # 415 项测试（全离线，FakeProvider + mock HTTP + 本地 uvicorn；自动隔离 COLOOP_HOME）
+uv run pytest -q              # 439 项测试（全离线，FakeProvider + mock HTTP + 本地 uvicorn；自动隔离 COLOOP_HOME）
 uv run ruff check src tests
 uv run coloop --help
 ```
@@ -442,7 +443,7 @@ tests/                # pytest，FakeProvider 驱动，无网络
 - 权限模式与模型是 Gateway 级设置（权限可按会话覆盖，下一次运行生效）；`/model` 在远程模式下会影响所有客户端。
 - Web 控制台的 Markdown 只支持常用子集（标题、列表、代码、粗斜体、链接），表格等按普通文本显示。
 - Telegram / 企业微信的配对批准只保存在内存中，Gateway 重启后需重新配对；长期允许请写进 `allow_from`。
-- 企业微信插件尚未对接真实企业微信账号验证，只用按官方 SDK 协议实现的本地模拟服务端测试过；审批暂用文字回复，没有用模板卡片按钮。
+- 企业微信插件已在真实账号上验证过单聊（配对、欢迎语、流式回复、文字审批、定时推送）；群聊 @、超长分条和断线重连只在本地模拟服务端测试过。审批暂用文字回复，没有用模板卡片按钮。
 - 插件与 Gateway 同进程运行，没有沙箱；“不可信插件工具需审批”只约束工具调用，不约束插件自身的 `setup` 代码。只安装你信任的插件。
 - Webhook 回复在整轮结束后一次性推送，不做流式。
 - 子智能体与父任务共用同一个工作区，并行写同一文件时没有锁。

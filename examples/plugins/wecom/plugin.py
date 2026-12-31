@@ -10,9 +10,16 @@ Config (optional, in ~/.coloop/coloop.toml):
                                  # Empty: a newcomer gets a 6-digit code → `coloop channels pair CODE --channel wecom`
     welcome = "你好，我是 Coloop"  # sent when a user opens the bot's chat (optional)
     edit_interval_s = 2.5         # min seconds between stream refreshes (WeCom: 30 messages/min per chat)
+    show_thinking = true          # stream the model's reasoning in a <think> block; false = only "思考中…"
+    thinking_tail_bytes = 600     # how much of the reasoning to show (keeps the thinking panel under ~300 px)
 
 Single chats map to peer ``<userid>``, group chats (@ the bot) to ``<chatid>``; cron results can be delivered
 with ``--deliver wecom:<userid>`` / ``wecom:<chatid>``.
+
+The model's thinking is streamed inside a ``<think>…</think>`` block (WeCom shows it as a collapsible panel,
+which stays collapsed and shows the elapsed time once the answer is done). Only the most recent
+``thinking_tail_bytes`` (default 600, roughly 300 px of text) of the thinking is shown; the full reasoning
+stays in Coloop's session history.
 
 Protocol: wss://openws.work.weixin.qq.com — ``aibot_subscribe`` (bot_id + secret), ``ping`` every 30 s,
 ``aibot_msg_callback`` / ``aibot_event_callback`` in, ``aibot_respond_msg`` (stream, full content, finish) and
@@ -57,6 +64,11 @@ class WeComError(RuntimeError):
 
 def _rid(prefix: str) -> str:
     return f"{prefix}_{int(time.time() * 1000)}_{secrets.token_hex(4)}"
+
+
+def thinking(msg: Outbound) -> tuple[str, int]:
+    """(reasoning, reasoning_ms) of an Outbound for the renderer."""
+    return (msg.reasoning or "", msg.reasoning_ms) if msg.reasoning else ("", 0)
 
 
 def split_bytes(text: str, limit: int = MAX_BYTES) -> list[str]:
@@ -122,9 +134,11 @@ class _Stream:
 class WeComChannel(ChannelAdapter):
     name = "wecom"
     supports_edit = True
+    supports_reasoning = True
 
     def __init__(self, bot_id: str, secret: str, allow_from: list[str] | None = None, url: str = DEFAULT_URL,
                  edit_interval_s: float = 2.5, welcome: str = "", thinking_text: str = "思考中…",
+                 show_thinking: bool = True, thinking_tail_bytes: int = 600,
                  heartbeat_s: float = 30.0, ack_timeout_s: float = ACK_TIMEOUT_S):
         self.bot_id, self.secret, self.url = bot_id, secret, url
         self.allowed: set[str] = {str(x) for x in (allow_from or [])}
@@ -132,6 +146,8 @@ class WeComChannel(ChannelAdapter):
         self.edit_interval_s = edit_interval_s
         self.welcome = welcome
         self.thinking_text = thinking_text
+        self.show_thinking = show_thinking
+        self.thinking_tail_bytes = thinking_tail_bytes
         self.heartbeat_s = heartbeat_s
         self.ack_timeout_s = ack_timeout_s
         self.connected = asyncio.Event()
@@ -318,6 +334,13 @@ class WeComChannel(ChannelAdapter):
         assert self._inbound is not None
         await self._inbound(Inbound("wecom", peer, sender, text, "group" if group else "dm", raw=body))
 
+    def status(self) -> str:
+        if self.auth_error:
+            return f"auth failed: {self.auth_error}"
+        if self.kicked:
+            return "stopped: this bot connected elsewhere"
+        return "connected" if self.connected.is_set() else "connecting"
+
     def approve_pairing(self, code: str) -> str | None:
         uid = self.pending_pairs.pop(code.strip(), None)
         if uid:
@@ -348,13 +371,13 @@ class WeComChannel(ChannelAdapter):
         if msg.kind == "edit" and msg.message_id:
             st = self._streams.get(msg.message_id)
             if st is None:  # already finished (or expired): only the last version is worth a new message
-                return await self._new_message(peer_id, msg.text, True) if msg.done else msg.message_id
-            return await self._update(st, msg.text, msg.done)
+                return await self._new_message(peer_id, msg.text, True, *thinking(msg)) if msg.done else msg.message_id
+            return await self._update(st, msg.text, msg.done, *thinking(msg))
         sid = self._placeholder.pop(peer_id, None)
         if sid and (st := self._streams.get(sid)) is not None:  # reuse the "thinking…" bubble
             st.placeholder = False
-            return await self._update(st, msg.text, msg.done)
-        return await self._new_message(peer_id, msg.text, msg.done)
+            return await self._update(st, msg.text, msg.done, *thinking(msg))
+        return await self._new_message(peer_id, msg.text, msg.done, *thinking(msg))
 
     async def _typing(self, peer: str) -> None:
         if not self.thinking_text or any(s.peer == peer for s in self._streams.values()):
@@ -365,9 +388,9 @@ class WeComChannel(ChannelAdapter):
         st = self._make(peer, rid)
         st.placeholder = True
         self._placeholder[peer] = st.id
-        st.content = self.thinking_text
+        st.content = self.render("", "", self.thinking_text, 0, False)
         try:
-            await self._push(st, self.thinking_text, finish=False)
+            await self._push(st, st.content, finish=False)
         except Exception as exc:  # noqa: BLE001
             log.debug("wecom typing failed: %s", exc)
             self._drop(st)
@@ -384,20 +407,36 @@ class WeComChannel(ChannelAdapter):
         if self._placeholder.get(st.peer) == st.id:
             del self._placeholder[st.peer]
 
-    async def _new_message(self, peer: str, text: str, done: bool) -> str | None:
+    def render(self, text: str, reasoning: str, status: str, reasoning_ms: int, done: bool) -> str:
+        """Stream content: the folded ``<think>`` block (recent tail of the reasoning) followed by the answer."""
+        if not (self.show_thinking and reasoning):
+            return text or status
+        tail = reasoning[-self.thinking_tail_bytes:].lstrip()
+        if done:
+            secs = max(reasoning_ms / 1000, 0.1)
+            think = f"{tail}\n\n已完成思考，用时 {secs:.1f} 秒"
+            body = text or status
+        else:
+            think, body = f"{tail}\n\n{status}" if status else tail, text
+        return f"<think>{think}</think>" + (f"\n\n{body}" if body else "")
+
+    async def _new_message(self, peer: str, text: str, done: bool, reasoning: str = "", reasoning_ms: int = 0
+                           ) -> str | None:
         rid = self._live_req(peer)
         if rid is None:  # nobody wrote in the last 24 h: only a proactive push is possible
             if done:
-                await self._push_markdown(peer, text)
+                await self._push_markdown(peer, self.render("", "", text, 0, True))
             return None
-        return await self._update(self._make(peer, rid), text, done)
+        return await self._update(self._make(peer, rid), text, done, reasoning, reasoning_ms)
 
-    async def _update(self, st: _Stream, text: str, done: bool) -> str:
-        st.content = text
+    async def _update(self, st: _Stream, text: str, done: bool, reasoning: str = "", reasoning_ms: int = 0) -> str:
+        thinking_now = not done and not text.strip()  # no answer yet: keep the "思考中…" status visible
+        content = self.render(text, reasoning, self.thinking_text if thinking_now else "", reasoning_ms, done)
+        st.content = content
         if st.expired:  # the platform has closed it; the final text goes into a fresh message
             self._drop(st)
             if done:
-                await self._new_message(st.peer, text, True)
+                await self._new_message(st.peer, text, True, reasoning, reasoning_ms)
             return st.id
         if not done:
             if st.pump is None or st.pump.done():
@@ -409,13 +448,13 @@ class WeComChannel(ChannelAdapter):
             with contextlib.suppress(Exception):
                 await st.pump
         try:
-            chunks = split_bytes(text)
+            chunks = split_bytes(content)
             await self._push(st, chunks[0], finish=True)
             for extra in chunks[1:]:
                 await self._push(_Stream(_rid("stream"), st.peer, st.req_id), extra, finish=True)
         except WeComError as exc:  # e.g. the stream timed out server-side: fall back to a proactive push
             log.warning("wecom stream reply failed (%s); pushing instead", exc)
-            await self._push_markdown(st.peer, text)
+            await self._push_markdown(st.peer, content)
         finally:
             self._drop(st)
         return st.id
@@ -464,4 +503,6 @@ def setup(api) -> None:
         edit_interval_s=float(cfg.get("edit_interval_s", 2.5)),
         welcome=str(cfg.get("welcome") or ""),
         thinking_text=str(cfg.get("thinking_text", "思考中…")),
+        show_thinking=bool(cfg.get("show_thinking", True)),
+        thinking_tail_bytes=int(cfg.get("thinking_tail_bytes", 600)),
     ))
