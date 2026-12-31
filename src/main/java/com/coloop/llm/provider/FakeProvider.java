@@ -13,8 +13,8 @@ import com.coloop.llm.model.LlmEvent;
 import lombok.Getter;
 
 /**
- * Deterministic scripted provider for tests and offline runs. Each step is a list of items: a String becomes a
- * TextDelta, an LlmEvent is emitted as-is; StreamEnd is appended unless the step has one.
+ * 用于测试和离线运行的确定性脚本化 provider。每一步是一个条目列表：String 转为
+ * TextDelta，LlmEvent 原样发出；若该步没有 StreamEnd 则自动追加。
  */
 public class FakeProvider implements Provider {
     private final LinkedList<List<Object>> script = new LinkedList<>();

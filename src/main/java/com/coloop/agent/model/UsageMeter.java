@@ -5,7 +5,7 @@ import java.util.Map;
 
 import lombok.Data;
 
-/** Process-wide accounting: API time, tokens per model, code changes (shown in the CLI exit summary). */
+/** 进程级统计：API 耗时、各模型 token 用量、代码改动（显示在 CLI 退出摘要中）。 */
 @Data
 public class UsageMeter {
     private double apiSeconds;

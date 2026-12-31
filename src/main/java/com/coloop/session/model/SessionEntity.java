@@ -5,7 +5,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-/** Row of {@code sessions} (+ derived message count). */
+/** {@code sessions} 表的行（附带派生的消息数）。 */
 @Data
 @Builder
 @NoArgsConstructor

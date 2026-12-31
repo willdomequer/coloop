@@ -8,7 +8,7 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** One shared JSON mapper; transcript messages are plain {@code Map<String,Object>} (OpenAI chat format). */
+/** 全局共享的 JSON mapper；对话记录消息就是普通的 {@code Map<String,Object>}（OpenAI chat 格式）。 */
 public final class Json {
     public static final JsonMapper MAPPER = JsonMapper.builder()
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
@@ -41,7 +41,7 @@ public final class Json {
         return MAPPER.convertValue(value, type);
     }
 
-    /** Parse tool-call arguments; malformed JSON is kept as {@code {"__raw__": text}} like the Python edition. */
+    /** 解析工具调用参数；与 Python 版一致，格式错误的 JSON 保存为 {@code {"__raw__": text}}。 */
     public static Map<String, Object> parseArguments(String raw) {
         if (raw == null || raw.isBlank()) {
             return new java.util.LinkedHashMap<>();

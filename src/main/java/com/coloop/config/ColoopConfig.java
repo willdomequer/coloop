@@ -11,7 +11,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 import lombok.Data;
 
-/** {@code coloop.toml}: same sections and keys as the Python edition (snake_case in the file). */
+/** {@code coloop.toml}：与 Python 版的段和键相同（文件中使用 snake_case）。 */
 @Data
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -44,11 +44,11 @@ public class ColoopConfig {
     @Data
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class PermissionsConfig {
-        /** read_only | ask | auto | full */
+        /** 权限模式：read_only | ask | auto | full */
         private String mode = "auto";
         @JsonProperty("approval_timeout_s")
         private double approvalTimeoutS = 300.0;
-        /** command prefixes that never need approval */
+        /** 永远无需审批的命令前缀 */
         private List<String> allow = new ArrayList<>();
     }
 
@@ -63,7 +63,7 @@ public class ColoopConfig {
     @JsonIgnoreProperties(ignoreUnknown = true)
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public static class ContextConfig {
-        /** override the model's context window (tokens) */
+        /** 覆盖模型的上下文窗口（token 数） */
         private Integer window;
         @JsonProperty("compact_threshold")
         private double compactThreshold = 0.75;
@@ -95,14 +95,14 @@ public class ColoopConfig {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class SkillsConfig {
         private boolean enabled = true;
-        /** allow skill_manage to create/patch skills in skills/learned */
+        /** 允许 skill_manage 在 skills/learned 中创建/修补技能 */
         private boolean workshop = false;
     }
 
     @Data
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class GatewayConfig {
-        /** non-loopback binds always require a token */
+        /** 绑定非 loopback 地址时始终需要 token */
         private String bind = "127.0.0.1";
         private int port = 18790;
         private String token = "";
@@ -117,14 +117,14 @@ public class ColoopConfig {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public static class PluginsConfig {
         private boolean enabled = true;
-        /** load just these plugins (null = all discovered) */
+        /** 只加载这些插件（null = 加载所有发现的插件） */
         private List<String> only;
         private List<String> disabled = new ArrayList<>();
-        /** keep declared tool capability (else: external → approval) */
+        /** 保留其声明的工具 capability（否则：外部插件 → 需审批） */
         private List<String> trusted = new ArrayList<>();
         @JsonProperty("allow_tool_override")
         private boolean allowToolOverride = false;
-        /** per-plugin settings: [plugins.config.&lt;name&gt;] */
+        /** 各插件的配置：[plugins.config.&lt;name&gt;] */
         private Map<String, Map<String, Object>> config = new LinkedHashMap<>();
     }
 
@@ -168,7 +168,7 @@ public class ColoopConfig {
         private boolean enabled = false;
         @JsonProperty("token_env")
         private String tokenEnv = "TELEGRAM_BOT_TOKEN";
-        /** chat ids; empty → pairing code required */
+        /** chat id 列表；为空 → 需要配对码 */
         @JsonProperty("allow_from")
         private List<String> allowFrom = new ArrayList<>();
         @JsonProperty("api_base")
@@ -181,17 +181,17 @@ public class ColoopConfig {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class WebhookConfig {
         private boolean enabled = false;
-        /** HMAC-SHA256 key for inbound and outbound signatures */
+        /** 用于入站和出站签名的 HMAC-SHA256 密钥 */
         @JsonProperty("secret_env")
         private String secretEnv = "COLOOP_WEBHOOK_SECRET";
-        /** where replies / cron results are POSTed */
+        /** 回复 / cron 结果 POST 的目标地址 */
         @JsonProperty("outbound_url")
         private String outboundUrl = "";
-        /** peer_id -> URL (overrides outbound_url) */
+        /** peer_id -> URL（覆盖 outbound_url） */
         private Map<String, String> targets = new LinkedHashMap<>();
     }
 
-    /** 企业微信智能机器人（长连接）. Built in here; the Python edition ships it as a plugin. */
+    /** 企业微信智能机器人（长连接）。此处为内置实现；Python 版以插件形式提供。 */
     @Data
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class WecomConfig {
@@ -201,7 +201,7 @@ public class ColoopConfig {
         @JsonProperty("secret_env")
         private String secretEnv = "WECOM_BOT_SECRET";
         private String url = "wss://openws.work.weixin.qq.com";
-        /** userids; ["*"] = everyone; empty → pairing code */
+        /** userid 列表；["*"] = 所有人；为空 → 需要配对码 */
         @JsonProperty("allow_from")
         private List<String> allowFrom = new ArrayList<>();
         private String welcome = "";

@@ -10,7 +10,7 @@ import com.coloop.common.Texts;
 
 import lombok.RequiredArgsConstructor;
 
-/** Action ledger: tool calls, approval answers, policy denials. Command content is never stored. */
+/** 操作台账：工具调用、审批答复、策略拒绝。绝不存储命令内容。 */
 @Service
 @RequiredArgsConstructor
 public class AuditService {

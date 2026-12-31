@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Project-local settings: resolve from Maven Central (used via .mvn/maven.config). -->
+<!-- 项目内的 Maven 设置：依赖从 Maven Central 下载（通过 .mvn/maven.config 启用）。 -->
 <settings>
   <mirrors>
     <mirror>

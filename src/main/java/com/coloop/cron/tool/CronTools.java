@@ -14,7 +14,7 @@ import com.coloop.tool.core.ToolSpec;
 
 import lombok.Data;
 
-/** cron_add, cron_list, cron_remove: let the agent schedule recurring tasks. */
+/** cron_add、cron_list、cron_remove：让 agent 安排周期性任务。 */
 public final class CronTools {
     private CronTools() {
     }

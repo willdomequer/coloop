@@ -10,7 +10,7 @@ import com.coloop.common.ColoopHome;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.dataformat.toml.TomlMapper;
 
-/** Loads and saves {@code coloop.toml} in the state directory. */
+/** 加载并保存状态目录中的 {@code coloop.toml}。 */
 @Slf4j
 public final class ConfigService {
     private static final TomlMapper TOML = TomlMapper.builder().build();
@@ -41,7 +41,7 @@ public final class ConfigService {
         return save(cfg, configPath());
     }
 
-    /** Written with owner-only permissions: the file holds the gateway token. */
+    /** 以仅属主可读写的权限写入：该文件中保存着 gateway token。 */
     public static Path save(ColoopConfig cfg, Path path) {
         try {
             Files.createDirectories(path.getParent());

@@ -15,7 +15,7 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-/** todo (task checklist kept on the session) and clarify (ask the user). */
+/** todo（保存在会话上的任务清单）和 clarify（向用户提问）。 */
 public final class AgentTools {
     public static final Map<String, String> TODO_MARKS = Map.of("pending", "☐", "in_progress", "◐", "completed", "☑");
 
@@ -26,7 +26,7 @@ public final class AgentTools {
         return List.of(new TodoTool(), new ClarifyTool());
     }
 
-    /** Holder of a session's todo list (implemented by the agent's run context). */
+    /** 会话 todo 列表的持有者（由 agent 的运行上下文实现）。 */
     public interface TodoHolder {
         List<TodoItem> getTodos();
 

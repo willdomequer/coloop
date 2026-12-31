@@ -19,7 +19,7 @@ import com.coloop.tool.builtin.ShellTool;
 import com.coloop.tool.core.AbortSignal;
 import com.coloop.tool.core.ToolRegistry;
 
-/** Test helpers: a loop over a fake provider with the builtin tools. */
+/** 测试辅助：基于 fake provider 和内置工具构建的 loop。 */
 public final class Loops {
     private Loops() {
     }

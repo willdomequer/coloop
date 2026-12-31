@@ -5,7 +5,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-/** Row of {@code compactions}: the first {@code coverageToSeq} history messages are replaced by {@code summary}. */
+/** {@code compactions} 表的行：前 {@code coverageToSeq} 条历史消息被 {@code summary} 替代。 */
 @Data
 @Builder
 @NoArgsConstructor

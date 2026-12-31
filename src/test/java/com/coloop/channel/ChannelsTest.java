@@ -41,7 +41,7 @@ class ChannelsTest {
     FakeHttp http;
     ChannelRouter router;
 
-    /** Local HTTP endpoint: records (path, JSON body, signature header) and answers via {@code reply}. */
+    /** 本地 HTTP 端点：记录 (path, JSON body, 签名头)，并通过 {@code reply} 应答。 */
     static final class FakeHttp {
         record Req(String path, Map<String, Object> body, String sig) {
         }
@@ -79,7 +79,7 @@ class ChannelsTest {
         }
     }
 
-    /** Like {@link TestConn#until} but shows what the fake server received when the condition fails. */
+    /** 类似 {@link TestConn#until}，但条件不满足时会展示 fake server 收到的内容。 */
     void waitFor(java.util.function.BooleanSupplier cond, long ms) throws InterruptedException {
         try {
             TestConn.until(cond, ms);
@@ -119,7 +119,7 @@ class ChannelsTest {
         return wh.handleHttp(b, WebhookChannel.sign(SECRET, b));
     }
 
-    // ---------------------------------------------------------------- approval wording
+    // ---------------------------------------------------------------- 审批措辞
     @ParameterizedTest
     @ValueSource(strings = {"允许", "允许执行", "「允许」执行", " 允许。", "好的，允许", "同意", "OK", "y", "可以执行"})
     void isApprovalAccepts(String text) {
@@ -138,10 +138,10 @@ class ChannelsTest {
         assertThat(WebhookChannel.verify(SECRET, body, WebhookChannel.sign(SECRET, body))).isTrue();
         assertThat(WebhookChannel.verify(SECRET, body, WebhookChannel.sign("other", body))).isFalse();
         assertThat(WebhookChannel.verify(SECRET, body, null)).isFalse();
-        assertThat(WebhookChannel.verify("", body, WebhookChannel.sign(SECRET, body))).isFalse(); // empty secret never authenticates
+        assertThat(WebhookChannel.verify("", body, WebhookChannel.sign(SECRET, body))).isFalse(); // 空 secret 永远无法通过认证
     }
 
-    // ---------------------------------------------------------------- webhook
+    // ---------------------------------------------------------------- webhook 通道
     @Test
     void webhookInboundReplyAndSignature() throws Exception {
         GatewayService gw = gateway(FakeProvider.of(List.of("你好，我是 Coloop")));
@@ -172,7 +172,7 @@ class ChannelsTest {
         assertThat(say(wh, "bob", "删掉 v.txt").status()).isEqualTo(202);
         waitFor(() -> !http.requests.isEmpty(), 5000);
         assertThat(http.texts("/reply").getFirst()).contains("需要确认").contains("rm v.txt");
-        assertThat(say(wh, "bob", "「允许」执行").status()).isEqualTo(202); // a live user replied with the prompt's wording
+        assertThat(say(wh, "bob", "「允许」执行").status()).isEqualTo(202); // 真实用户用提示中的措辞做了回复
         waitFor(() -> http.requests.size() >= 3, 5000);
         assertThat(ws.resolve("v.txt")).doesNotExist();
         assertThat(http.texts("/reply").subList(1, 3)).containsExactly("已允许，继续执行。", "已删除");
@@ -189,7 +189,7 @@ class ChannelsTest {
         say(wh, "carol", "删掉 v.txt");
         waitFor(() -> http.texts("/reply").contains("没删"), 5000);
         assertThat(ws.resolve("v.txt")).exists();
-        say(wh, "carol", "打个招呼"); // must start a new turn, not be read as the expired approval's answer
+        say(wh, "carol", "打个招呼"); // 必须开启新一轮对话，而不是被当作已过期审批的回答
         waitFor(() -> http.texts("/reply").contains("你好呀"), 5000);
         assertThat(http.texts("/reply")).noneMatch(t -> t.contains("已拒绝"));
     }
@@ -216,8 +216,8 @@ class ChannelsTest {
         assertThatThrownBy(() -> router.deliver("telegram", "1", "x")).hasMessageContaining("not enabled");
     }
 
-    // ---------------------------------------------------------------- telegram
-    /** Minimal Bot API on the fake server: queued getUpdates, message ids for sendMessage. */
+    // ---------------------------------------------------------------- telegram 通道
+    /** fake server 上的极简 Bot API：排队的 getUpdates，以及 sendMessage 返回的消息 id。 */
     static void telegramApi(FakeHttp http, List<Map<String, Object>> updates) {
         AtomicInteger nextId = new AtomicInteger(100);
         http.reply = (path, body) -> {
@@ -258,18 +258,18 @@ class ChannelsTest {
         TelegramChannel tg = new TelegramChannel("TOKEN", List.of("42"), http.url(""),
                 java.net.http.HttpClient.newHttpClient(), 0, false);
         router(gw, Map.of("telegram", tg), 0.1);
-        // stranger → pairing code, no session
+        // 陌生人 → 配对码，不创建会话
         update(tg, msg(7, "hi", 1));
         String code = tg.pendingPairs().keySet().iterator().next();
         assertThat(http.texts("/sendMessage").getLast()).contains(code);
         assertThat(gw.getSessions()).doesNotContainKey("ch-telegram-7");
         assertThat(tg.approvePairing(code)).isEqualTo("7");
         assertThat(tg.allowed()).contains("7");
-        // allowed chat → streamed reply: one message, then edits, final text complete
+        // 允许的聊天 → 流式回复：先发一条消息，再多次编辑，最终文本完整
         update(tg, msg(42, "数数", 1));
         waitFor(() -> http.texts("/editMessageText").contains("一二三四五六七八九十"), 5000);
         assertThat(http.bodies("/sendMessage").stream().filter(b -> "42".equals(String.valueOf(b.get("chat_id"))))).hasSize(1);
-        // approval → inline buttons → callback answers it
+        // 审批 → 内联按钮 → 由回调作答
         update(tg, msg(42, "删 v.txt", 2));
         waitFor(() -> http.bodies("/sendMessage").stream().anyMatch(b -> b.containsKey("reply_markup")), 5000);
         Map<String, Object> withButtons = http.bodies("/sendMessage").stream().filter(b -> b.containsKey("reply_markup"))

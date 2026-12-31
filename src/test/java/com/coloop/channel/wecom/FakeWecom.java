@@ -19,7 +19,7 @@ import jakarta.websocket.Session;
 import jakarta.websocket.server.ServerContainer;
 import jakarta.websocket.server.ServerEndpointConfig;
 
-/** wss://openws.work.weixin.qq.com stand-in on embedded Tomcat: acks every request, records frames, pushes callbacks. */
+/** 基于嵌入式 Tomcat 的 wss://openws.work.weixin.qq.com 替身：确认每个请求、记录帧、推送回调。 */
 final class FakeWecom implements AutoCloseable {
     final boolean authOk;
     final List<Map<String, Object>> frames = new CopyOnWriteArrayList<>();
@@ -34,7 +34,7 @@ final class FakeWecom implements AutoCloseable {
         tomcat.setPort(0);
         tomcat.getConnector().setProperty("address", "127.0.0.1");
         Context ctx = tomcat.addContext("", null);
-        // the WebSocket upgrade runs in a filter, and filters only run when some servlet maps the request
+        // WebSocket 升级在 filter 中执行，而 filter 只在有 servlet 映射该请求时才会运行
         Tomcat.addServlet(ctx, "default", new jakarta.servlet.http.HttpServlet() { });
         ctx.addServletMappingDecoded("/", "default");
         ctx.addServletContainerInitializer(new WsSci(), null);

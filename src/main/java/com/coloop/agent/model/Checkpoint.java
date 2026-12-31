@@ -1,6 +1,6 @@
 package com.coloop.agent.model;
 
-/** {@code covered} leading history messages are replaced by {@code summary} in the model view. */
+/** 在模型视图中，开头的 {@code covered} 条历史消息被替换为 {@code summary}。 */
 public record Checkpoint(int covered, String summary, int tokensBefore, int tokensAfter) {
     public String block() {
         if (summary == null || summary.isEmpty()) {

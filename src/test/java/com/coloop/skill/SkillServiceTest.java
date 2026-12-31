@@ -94,7 +94,7 @@ class SkillServiceTest {
                 .contains("skill_view(name) FIRST");
     }
 
-    // ---------------------------------------------------------------- tools
+    // ---------------------------------------------------------------- 工具
     static ToolContext ctx(SkillService reg, boolean untrusted) {
         return ToolContext.builder().runId("r").sessionId("s")
                 .services(ToolServices.builder().service(SkillService.class, reg).untrusted(untrusted).build()).build();

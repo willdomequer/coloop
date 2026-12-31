@@ -5,7 +5,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-/** Row of {@code cron_runs}. */
+/** {@code cron_runs} 表的行。 */
 @Data
 @Builder
 @NoArgsConstructor

@@ -7,14 +7,14 @@ import java.time.format.DateTimeFormatter;
 import java.util.HexFormat;
 import java.util.UUID;
 
-/** Small string / time helpers shared across domains. */
+/** 各领域共用的字符串 / 时间小工具。 */
 public final class Texts {
     private static final DateTimeFormatter ISO_MILLIS = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSXXX");
 
     private Texts() {
     }
 
-    /** UTC ISO timestamp with milliseconds (the format stored in every table). */
+    /** 带毫秒的 UTC ISO 时间戳（所有表中存储的格式）。 */
     public static String nowIso() {
         return OffsetDateTime.now(ZoneOffset.UTC).format(ISO_MILLIS);
     }
@@ -34,7 +34,7 @@ public final class Texts {
         return text.length() <= limit ? text : text.substring(0, limit);
     }
 
-    /** One-line title, ellipsized. */
+    /** 单行标题，超长时以省略号截断。 */
     public static String title(String text, int limit) {
         String oneLine = String.join(" ", text.trim().split("\\s+"));
         return oneLine.length() <= limit ? oneLine : oneLine.substring(0, limit - 1) + "…";

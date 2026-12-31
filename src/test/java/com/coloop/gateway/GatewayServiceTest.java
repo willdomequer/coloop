@@ -101,7 +101,7 @@ class GatewayServiceTest {
 
     @Test
     void steerAfterLastSafePointBecomesNextRun() throws Exception {
-        // the only turn is already streaming its final answer: there is no later safe point in this run
+        // 唯一的一轮已在流式输出最终回答：本次运行中不存在之后的安全点
         FakeProvider fake = new FakeProvider(List.of(List.of("a", "b", "c", "d"), List.of("second")), 100);
         GatewayService gw = gw(fake);
         TestConn t = new TestConn("t");
@@ -127,7 +127,7 @@ class GatewayServiceTest {
         gw.waitRun((String) f.get("runId"), 5.0);
         assertThat(fake.getCalls().getFirst().getMessages().getLast().get("content")).isEqualTo("a\n\nb");
         send(gw, c, "k", "c", "collect");
-        TestConn.until(() -> fake.getCalls().size() == 2, 3000); // collect window 0.2s
+        TestConn.until(() -> fake.getCalls().size() == 2, 3000); // 收集窗口 0.2s
     }
 
     @Test

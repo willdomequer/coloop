@@ -21,8 +21,8 @@ function fromHistory(items: HistoryItem[]): ChatItem[] {
 }
 
 /**
- * Pure event reducer for the active session. Kept free of I/O so it is unit-testable:
- * feed it gateway events, assert on items/state.
+ * 当前会话的纯事件 reducer。不含 I/O，便于单元测试：
+ * 输入 gateway 事件，断言 items/state 即可。
  */
 export const useChatStore = defineStore('chat', {
   state: () => ({
@@ -98,7 +98,7 @@ export const useChatStore = defineStore('chat', {
             if (e.phase === 'end') {
               this.state = 'done'
               for (const [k, v] of Object.entries(e.usage ?? {})) this.usage[k] = (this.usage[k] ?? 0) + v
-              // a reply rendered entirely from `end` (no deltas, e.g. budget message)
+              // 完全由 `end` 渲染的回复（无增量，如预算提示消息）
               const hasText = this.items.some((i) => i.kind === 'assistant' && i.runId === e.runId)
               if (!hasText && e.text) this.items.push({ kind: 'assistant', text: e.text, runId: e.runId })
             } else if (e.phase === 'error') {

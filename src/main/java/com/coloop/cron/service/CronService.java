@@ -21,7 +21,7 @@ import com.coloop.cron.model.ScheduleException;
 
 import lombok.RequiredArgsConstructor;
 
-/** Scheduled jobs and their run log. */
+/** 定时任务及其运行日志。 */
 @Service
 @RequiredArgsConstructor
 public class CronService {
@@ -54,7 +54,7 @@ public class CronService {
     public CronJob add(String schedule, String prompt, String name, String timezone, String sessionMode,
                                     String model, List<String> skills, Map<String, Object> delivery, String createdBy,
                                     Duration minInterval) {
-        Schedule.parse(schedule, minInterval == null ? Schedule.MIN_INTERVAL : minInterval); // validate
+        Schedule.parse(schedule, minInterval == null ? Schedule.MIN_INTERVAL : minInterval); // 校验
         Schedule.zone(timezone);
         String mode = sessionMode == null || sessionMode.isBlank() ? "fresh" : sessionMode;
         if (!List.of("fresh", "persistent").contains(mode)) {
@@ -79,7 +79,7 @@ public class CronService {
         return get(job.getId());
     }
 
-    /** Exact id, or a unique id prefix. */
+    /** 精确 id，或唯一的 id 前缀。 */
     public CronJob get(String id) {
         if (id == null || id.isBlank()) {
             return null;
@@ -122,7 +122,7 @@ public class CronService {
         return get(job.getId());
     }
 
-    /** Record a run start and advance next_run_at from now (missed fires collapse into this one). */
+    /** 记录一次运行开始，并从当前时间推进 next_run_at（错过的触发合并为本次）。 */
     @Transactional
     public long markStarted(CronJob job, String runId, String sessionId, int missed, ZonedDateTime now) {
         mapper.markStarted(job.getId(), computeNext(job, now), Texts.nowIso());
@@ -152,7 +152,7 @@ public class CronService {
         return mapper.runs(jobId, limit);
     }
 
-    /** Wire view used by the gateway console and CLI. */
+    /** 网关控制台和 CLI 使用的传输视图。 */
     public static Map<String, Object> toMap(CronJob j) {
         Map<String, Object> d = new LinkedHashMap<>();
         d.put("id", j.getId());

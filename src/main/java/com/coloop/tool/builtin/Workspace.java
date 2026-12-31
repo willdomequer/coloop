@@ -4,12 +4,12 @@ import java.nio.file.Path;
 
 import com.coloop.tool.core.ToolContext;
 
-/** Workspace path checks shared by file and shell tools. */
+/** 文件工具和 shell 工具共用的工作区路径检查。 */
 public final class Workspace {
     private Workspace() {
     }
 
-    /** Resolve {@code rel} inside the workspace; null when it escapes (symlinks included). */
+    /** 在工作区内解析 {@code rel}；若越出工作区（含符号链接）则返回 null。 */
     public static Path resolve(ToolContext ctx, String rel) {
         Path ws = real(ctx.workspaceOrCwd());
         Path candidate = real(ws.resolve(rel));

@@ -1,5 +1,5 @@
-// Minimal, XSS-safe Markdown: everything is HTML-escaped first, then a small whitelist of
-// constructs (code fences, inline code, bold, italics, headings, lists, links) is re-introduced.
+// 极简且防 XSS 的 Markdown：先对全部内容做 HTML 转义，再恢复少量白名单语法
+// （代码块、行内代码、粗体、斜体、标题、列表、链接）。
 
 const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')

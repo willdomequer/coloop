@@ -26,8 +26,8 @@ import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Telegram via Bot API long polling (no public URL needed). Chats in {@code allowFrom} are accepted; others get a
- * 6-digit pairing code. Replies are edited in place while streaming (4096-char split); approvals get inline buttons.
+ * 通过 Bot API 长轮询接入 Telegram（无需公网 URL）。{@code allowFrom} 中的聊天直接接受；其他聊天会收到
+ * 6 位配对码。流式输出时原地编辑回复（按 4096 字符拆分）；审批使用内联按钮。
  */
 @Slf4j
 public class TelegramChannel implements ChannelAdapter, Pairing, ButtonCallbacks {
@@ -123,7 +123,7 @@ public class TelegramChannel implements ChannelAdapter, Pairing, ButtonCallbacks
                 JsonNode updates = call("getUpdates", params);
                 backoff = 1.0;
                 if (updates.isEmpty() && (System.nanoTime() - started) / 1e9 < 1.0) {
-                    Thread.sleep(1000); // server ignored the long-poll timeout: don't spin
+                    Thread.sleep(1000); // 服务端忽略了长轮询超时：避免空转
                 }
                 for (JsonNode u : updates) {
                     offset = Math.max(offset, u.path("update_id").asLong() + 1);
@@ -131,7 +131,7 @@ public class TelegramChannel implements ChannelAdapter, Pairing, ButtonCallbacks
                 }
             } catch (InterruptedException e) {
                 return;
-            } catch (Exception e) { // network hiccups: back off and keep polling
+            } catch (Exception e) { // 网络抖动：退避后继续轮询
                 log.warn("telegram poll failed: {}", e.getMessage());
                 try {
                     Thread.sleep((long) (backoff * 1000));
@@ -154,7 +154,7 @@ public class TelegramChannel implements ChannelAdapter, Pairing, ButtonCallbacks
             try {
                 call("answerCallbackQuery", Map.of("callback_query_id", cq.path("id").asString(""), "text", note == null ? "" : note));
             } catch (Exception ignored) {
-                // stale callback
+                // 过期的回调
             }
             return;
         }
@@ -195,7 +195,7 @@ public class TelegramChannel implements ChannelAdapter, Pairing, ButtonCallbacks
             try {
                 call("sendChatAction", Map.of("chat_id", peerId, "action", "typing"));
             } catch (Exception ignored) {
-                // cosmetic
+                // 仅影响显示
             }
             return null;
         }
@@ -211,7 +211,7 @@ public class TelegramChannel implements ChannelAdapter, Pairing, ButtonCallbacks
                 call("editMessageText", Map.of("chat_id", peerId, "message_id", Long.parseLong(msg.getMessageId()),
                         "text", text.substring(0, Math.min(MAX_LEN, text.length()))));
             } catch (IllegalStateException ignored) {
-                // "message is not modified" etc.
+                // "message is not modified" 等
             }
             return msg.getMessageId();
         }

@@ -6,7 +6,7 @@ import java.nio.charset.StandardCharsets;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 
-/** The built console (classpath:static/index.html), read per request so a rebuild is picked up without restart. */
+/** 构建好的控制台（classpath:static/index.html），每次请求都重新读取，重新构建后无需重启即可生效。 */
 @Service
 public class ConsoleService {
     static final String NO_DIST = """

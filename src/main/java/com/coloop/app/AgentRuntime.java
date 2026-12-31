@@ -34,7 +34,7 @@ import com.coloop.tool.core.ToolRegistry;
 import lombok.Builder;
 import lombok.Getter;
 
-/** Assembles an agent loop from configuration: model router, tools, approvals, memory, skills, plugins. */
+/** 根据配置组装 agent loop：模型 router、工具、审批、记忆、技能、插件。 */
 @Getter
 public final class AgentRuntime {
     private final AgentLoop loop;
@@ -62,7 +62,7 @@ public final class AgentRuntime {
             try {
                 fallback.add(Map.entry(f, factory.apply(f)));
             } catch (RuntimeException ignored) {
-                // a misconfigured fallback is skipped, the primary still works
+                // 配置错误的 fallback 会被跳过，primary 仍可正常工作
             }
         }
         ModelRouter router = new ModelRouter(Map.entry(primary, factory.apply(primary)), fallback, 2, 0.5);

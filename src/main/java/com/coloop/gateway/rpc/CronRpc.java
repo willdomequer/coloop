@@ -13,7 +13,7 @@ import com.coloop.cron.tool.CronTools;
 import com.coloop.gateway.protocol.ProtocolException;
 import com.coloop.gateway.service.GatewayService;
 
-/** cron.list, cron.add, cron.remove, cron.toggle, cron.run, cron.logs. */
+/** 定时任务 RPC：cron.list, cron.add, cron.remove, cron.toggle, cron.run, cron.logs. */
 public class CronRpc implements RpcHandler {
     private final CronService cron;
     private final java.util.function.Supplier<CronScheduler> scheduler;

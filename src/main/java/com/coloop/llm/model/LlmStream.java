@@ -3,8 +3,8 @@ package com.coloop.llm.model;
 import java.util.function.Consumer;
 
 /**
- * A model call streamed to a consumer. Blocking: returns when the stream ends; providers run on virtual
- * threads, so blocking I/O is cheap. Interrupting the calling thread aborts the stream.
+ * 以流式方式推送给消费者的一次模型调用。阻塞式：流结束时返回；provider 运行在虚拟线程上，
+ * 因此阻塞 I/O 开销很小。中断调用线程即可中止该流。
  */
 @FunctionalInterface
 public interface LlmStream {

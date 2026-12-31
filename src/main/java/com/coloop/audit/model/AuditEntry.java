@@ -5,7 +5,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-/** Row of {@code runs_audit}: who/when/what tool/verdict. Never prompt or tool content. */
+/** {@code runs_audit} 表的一行：谁/何时/哪个工具/裁决结果。绝不包含 prompt 或工具内容。 */
 @Data
 @Builder
 @NoArgsConstructor

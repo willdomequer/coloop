@@ -8,9 +8,9 @@ import java.util.function.Function;
 
 import com.coloop.llm.model.ModelInfo;
 
-/** {@code provider:model} spec → configured Provider; built-in model catalogue; plugin-registered providers. */
+/** {@code provider:model} 规格 → 已配置的 Provider；内置模型目录；插件注册的 provider。 */
 public final class ProviderFactory {
-    /** name → {base_url, api_key_env}; 混元: key in HY_API_KEY, URL in HK_API_BASE (may be a full /chat/completions URL). */
+    /** name → {base_url, api_key_env}；混元：key 在 HY_API_KEY，URL 在 HK_API_BASE（可为完整的 /chat/completions URL）。 */
     static final Map<String, String[]> DEFAULTS = new LinkedHashMap<>();
     static final Map<String, String> BASE_URL_ENV = Map.of("hunyuan", "HK_API_BASE");
     static final Map<String, List<ModelInfo>> KNOWN_MODELS = Map.of(
@@ -19,7 +19,7 @@ public final class ProviderFactory {
                     new ModelInfo("claude-haiku-4-5", "Claude Haiku 4.5", 200_000)),
             "hunyuan", List.of(new ModelInfo("hy4", "混元 Hy4，MoE 770B/激活 49B，面向 Agent、Coding 与生产力场景", 1_048_576),
                     new ModelInfo("hy4-flash", "混元 Hy4-flash，轻量快速版", 1_048_576)));
-    /** prefix → factory(spec), contributed by plugins. */
+    /** prefix → factory(spec)，由插件提供。 */
     public static final Map<String, Function<String, Provider>> PLUGIN_PROVIDERS = new java.util.concurrent.ConcurrentHashMap<>();
 
     static {
@@ -76,7 +76,7 @@ public final class ProviderFactory {
         return KNOWN_MODELS.getOrDefault(ModelSpec.parse(spec).provider(), List.of());
     }
 
-    /** Models offered by the provider of {@code spec}, via its /models endpoint. */
+    /** {@code spec} 对应 provider 提供的模型，通过其 /models 端点获取。 */
     public static List<ModelInfo> listModels(String spec, int timeoutSeconds) {
         return create(spec).listModels(timeoutSeconds).stream()
                 .filter(m -> m.get("id") != null)

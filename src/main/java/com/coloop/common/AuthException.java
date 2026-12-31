@@ -1,6 +1,6 @@
 package com.coloop.common;
 
-/** Authentication / authorization failure. Never retried. */
+/** 认证 / 授权失败。永不重试。 */
 public class AuthException extends ColoopException {
     public AuthException(String message) {
         super(message);

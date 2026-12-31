@@ -27,9 +27,9 @@ import com.coloop.llm.model.LlmEvent;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Anthropic Messages API ({@code POST /v1/messages}, streaming). Internal OpenAI-format messages are converted:
- * system → top-level {@code system} with a cache breakpoint, assistant tool_calls → tool_use blocks, tool
- * messages → tool_result blocks in a user turn.
+ * Anthropic Messages API（{@code POST /v1/messages}，流式）。内部的 OpenAI 格式消息转换规则：
+ * system → 顶层 {@code system}（带缓存断点），assistant 的 tool_calls → tool_use 块，tool
+ * 消息 → user 轮次中的 tool_result 块。
  */
 public class AnthropicProvider implements Provider {
     static final String API_VERSION = "2023-06-01";
@@ -63,7 +63,7 @@ public class AnthropicProvider implements Provider {
         return "";
     }
 
-    /** OpenAI-format messages → (system text, strictly alternating Anthropic messages). */
+    /** OpenAI 格式消息 →（system 文本，严格交替的 Anthropic 消息）。 */
     static Map.Entry<String, List<Map<String, Object>>> convertMessages(List<Map<String, Object>> messages) {
         List<String> system = new ArrayList<>();
         List<Map<String, Object>> out = new ArrayList<>();
@@ -217,7 +217,7 @@ public class AnthropicProvider implements Provider {
         } catch (IOException e) {
             throw new RetryableException("provider connection error: " + e);
         }
-        Map<Integer, String[]> blocks = new HashMap<>(); // index -> {type, id, name, json}
+        Map<Integer, String[]> blocks = new HashMap<>(); // 索引 -> {type, id, name, json}
         String stop = "stop";
         int input = 0, cacheRead = 0, cacheWrite = 0;
         try (BufferedReader r = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {

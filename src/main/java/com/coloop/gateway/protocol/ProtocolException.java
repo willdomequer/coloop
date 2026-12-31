@@ -2,7 +2,7 @@ package com.coloop.gateway.protocol;
 
 import lombok.Getter;
 
-/** Raised by method handlers; becomes {@code {"ok": false, "error": {code, message}}}. */
+/** 由方法处理器抛出；转换为 {@code {"ok": false, "error": {code, message}}}. */
 @Getter
 public class ProtocolException extends RuntimeException {
     private final String code;

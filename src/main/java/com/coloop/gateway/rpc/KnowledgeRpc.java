@@ -18,7 +18,7 @@ import com.coloop.gateway.service.GatewayService;
 
 import lombok.RequiredArgsConstructor;
 
-/** skills.list, skills.view, memory.list, memory.search. */
+/** 知识类 RPC：skills.list, skills.view, memory.list, memory.search. */
 @RequiredArgsConstructor
 public class KnowledgeRpc implements RpcHandler {
     private final AgentLoop loop;

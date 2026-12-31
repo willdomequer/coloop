@@ -10,7 +10,7 @@ import com.coloop.gateway.protocol.Protocol;
 
 import lombok.RequiredArgsConstructor;
 
-/** Logic behind the gateway's HTTP endpoints. */
+/** gateway HTTP 端点背后的逻辑。 */
 @Service
 @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "coloop.mode", havingValue = "gateway")
 @RequiredArgsConstructor

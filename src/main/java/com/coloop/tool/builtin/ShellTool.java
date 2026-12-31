@@ -17,7 +17,7 @@ import com.coloop.tool.core.ToolSpec;
 
 import lombok.Data;
 
-/** exec: run a shell command in the workspace; minimal environment, timeout kills the whole process tree. */
+/** exec：在工作区中执行 shell 命令；最小化环境变量，超时则杀掉整个进程树。 */
 public final class ShellTool implements Tool<ShellTool.Args> {
     static final int MAX_OUTPUT = 20_000;
     private static final Set<String> KEEP_ENV = Set.of("PATH", "HOME", "USER", "SHELL", "LANG", "LC_ALL", "TERM", "TMPDIR", "PWD");
@@ -50,7 +50,7 @@ public final class ShellTool implements Tool<ShellTool.Args> {
         ProcessBuilder pb = new ProcessBuilder(List.of("/bin/sh", "-c", a.getCommand())).directory(cwd.toFile())
                 .redirectErrorStream(true);
         Map<String, String> env = pb.environment();
-        env.keySet().removeIf(k -> !KEEP_ENV.contains(k)); // no API keys / secrets for the command
+        env.keySet().removeIf(k -> !KEEP_ENV.contains(k)); // 不向命令暴露 API key / 密钥
         env.putIfAbsent("PATH", "/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin");
         Process proc;
         try {
@@ -64,7 +64,7 @@ public final class ShellTool implements Tool<ShellTool.Args> {
             try (InputStream in = proc.getInputStream()) {
                 in.transferTo(out);
             } catch (java.io.IOException ignored) {
-                // process killed
+                // 进程已被杀掉
             }
         });
         try {
@@ -72,7 +72,7 @@ public final class ShellTool implements Tool<ShellTool.Args> {
                 kill(proc);
                 return "error: timeout after " + fmt(a.getTimeoutS()) + "s (process killed): " + a.getCommand();
             }
-        } catch (InterruptedException e) { // user interrupt: don't leave the command running
+        } catch (InterruptedException e) { // 用户中断：不让命令继续运行
             kill(proc);
             throw e;
         }

@@ -16,7 +16,7 @@ import com.coloop.common.Texts;
 import lombok.Getter;
 import lombok.Setter;
 
-/** Three-tier system prompt: stable → context (project files, memory, skills) → volatile (time, cwd, model). */
+/** 三层 system prompt：stable → context（项目文件、记忆、技能）→ volatile（时间、cwd、模型）。 */
 @Getter
 @Setter
 public class PromptBuilder {
@@ -80,7 +80,7 @@ public class PromptBuilder {
                         parts.add("# Project instructions (" + name + ")\n" + Texts.truncate(content, 12_000));
                     }
                 } catch (IOException ignored) {
-                    // unreadable project file: skipped
+                    // 无法读取的项目文件：跳过
                 }
             }
         }

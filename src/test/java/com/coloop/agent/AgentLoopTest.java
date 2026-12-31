@@ -58,7 +58,7 @@ class AgentLoopTest {
         assertThat(last(evs, RunEvent.RunFinished.class).text()).isEqualTo("两行");
         assertThat(rc.getHistory().get(1).get("tool_calls")).isNotNull();
         assertThat(rc.getHistory().get(2).get("role")).isEqualTo("tool");
-        // second request sees the tool result
+        // 第二次请求能看到工具结果
         List<Map<String, Object>> sent = fake.getCalls().get(1).getMessages();
         assertThat(sent.getLast().get("content").toString()).contains("hello");
     }
@@ -188,7 +188,7 @@ class AgentLoopTest {
                     try {
                         Thread.sleep(300);
                     } catch (InterruptedException ignored) {
-                        // test thread
+                        // 测试线程
                     }
                     abort.set();
                 });
@@ -198,7 +198,7 @@ class AgentLoopTest {
         assertThat(last(evs, RunEvent.RunAborted.class)).isNotNull();
         assertThat(last(evs, RunEvent.ToolFinished.class).resultPreview()).isEqualTo("aborted by user");
         assertThat(rc.getHistory().getLast().get("role")).isEqualTo("tool");
-        // the next run in the same session works
+        // 同一会话中的下一次运行正常
         fake.add(List.of("继续"));
         assertThat(last(run(loop, rc, "再来"), RunEvent.RunFinished.class).text()).isEqualTo("继续");
     }

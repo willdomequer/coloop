@@ -3,13 +3,13 @@ package com.coloop.channel.core;
 import java.util.Map;
 import java.util.Set;
 
-/** Channels that admit newcomers by a pairing code approved on the gateway ({@code channels.pair}). */
+/** 通过在 gateway 上批准配对码（{@code channels.pair}）接纳新用户的 channel。 */
 public interface Pairing {
-    /** code → chat/user id */
+    /** 配对码 → chat/user id */
     Map<String, String> pendingPairs();
 
     Set<String> allowed();
 
-    /** Returns the approved id, or null for an unknown code. */
+    /** 返回已批准的 id；未知配对码返回 null。 */
     String approvePairing(String code);
 }

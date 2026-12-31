@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build hello-time.jar against the Coloop classes and install it into ~/.coloop-java/plugins (or $COLOOP_HOME/plugins).
+# 基于 Coloop 类编译 hello-time.jar，并安装到 ~/.coloop-java/plugins（或 $COLOOP_HOME/plugins）。
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)

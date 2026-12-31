@@ -25,7 +25,7 @@ import com.coloop.memory.model.MemorySearchResult;
 
 import lombok.Getter;
 
-/** File-backed memory: MEMORY.md (knowledge), USER.md (user profile), daily/YYYY-MM-DD.md (notes). */
+/** 基于文件的记忆：MEMORY.md（知识）、USER.md（用户画像）、daily/YYYY-MM-DD.md（笔记）。 */
 public class MemoryService {
     public static final List<String> ORIGINS = List.of("owner", "agent", "untrusted");
     static final Map<String, String> CORE_FILES = new LinkedHashMap<>();
@@ -53,14 +53,14 @@ public class MemoryService {
         this.limits = Map.of("memory", memoryChars, "user", userChars);
     }
 
-    // ---------------------------------------------------------------- parsing
-    /** Single line, no HTML comment markers (so text cannot smuggle metadata). */
+    // ---------------------------------------------------------------- 解析
+    /** 单行，且不含 HTML 注释标记（防止文本夹带元数据）。 */
     public static String cleanText(String text) {
         String t = COMMENT.matcher(text).replaceAll("").replace("<!--", "").replace("-->", "");
         return String.join(" ", t.trim().split("\\s+")).strip();
     }
 
-    /** Lowercase ASCII words + CJK bigrams (single chars for 1-char runs). */
+    /** 小写 ASCII 单词 + CJK 二元组（单字连续段则取单字）。 */
     public static List<String> tokenize(String text) {
         String low = text.toLowerCase();
         List<String> tokens = new ArrayList<>();
@@ -83,7 +83,7 @@ public class MemoryService {
         return tokens;
     }
 
-    /** (content, meta) of an entry line; null for headings, blanks and comment-only lines. */
+    /** 条目行的 (content, meta)；标题行、空行和仅含注释的行返回 null。 */
     static Map.Entry<String, Map<String, String>> parseLine(String line) {
         String raw = line.strip();
         if (raw.isEmpty() || raw.startsWith("#")) {
@@ -103,7 +103,7 @@ public class MemoryService {
         return body.isEmpty() ? null : Map.entry(body, meta);
     }
 
-    // ---------------------------------------------------------------- paths
+    // ---------------------------------------------------------------- 路径
     public Path pathFor(String target, LocalDate day) {
         if (CORE_FILES.containsKey(target)) {
             return root.resolve(CORE_FILES.get(target));
@@ -114,7 +114,7 @@ public class MemoryService {
         throw new MemoryOpException("unknown memory target '" + target + "' (use memory, user or daily)");
     }
 
-    /** (target, file) pairs that exist: USER/MEMORY first, then daily notes newest first. */
+    /** 已存在的 (target, file) 对：先 USER/MEMORY，再按日期从新到旧排列每日笔记。 */
     public List<Map.Entry<String, Path>> files() {
         List<Map.Entry<String, Path>> out = new ArrayList<>();
         CORE_FILES.forEach((t, name) -> out.add(Map.entry(t, root.resolve(name))));
@@ -124,13 +124,13 @@ public class MemoryService {
                 s.filter(p -> p.toString().endsWith(".md")).sorted(Comparator.reverseOrder())
                         .forEach(p -> out.add(Map.entry("daily", p)));
             } catch (IOException ignored) {
-                // unreadable dir: no daily notes
+                // 目录不可读：视为没有每日笔记
             }
         }
         return out.stream().filter(e -> Files.isRegularFile(e.getValue())).toList();
     }
 
-    // ---------------------------------------------------------------- reading
+    // ---------------------------------------------------------------- 读取
     public List<MemoryEntry> entries(String target) {
         List<MemoryEntry> out = new ArrayList<>();
         for (var f : files()) {
@@ -182,7 +182,7 @@ public class MemoryService {
         return Files.isRegularFile(p) ? String.join("\n", readLines(p)) : "";
     }
 
-    /** MEMORY.md + USER.md rendered for the system prompt (metadata stripped, limits applied). */
+    /** 为系统提示词渲染的 MEMORY.md + USER.md（去除元数据，应用长度限制）。 */
     public String coreBlock() {
         List<String> parts = new ArrayList<>();
         for (String[] t : new String[][]{{"user", "USER.md — user profile & preferences"},
@@ -208,7 +208,7 @@ public class MemoryService {
         return String.join("\n\n", parts);
     }
 
-    // ---------------------------------------------------------------- writing
+    // ---------------------------------------------------------------- 写入
     public synchronized MemoryEntry add(String target, String content, String origin, int importance,
                                         List<String> triggers) {
         String text = cleanText(content);
@@ -259,7 +259,7 @@ public class MemoryService {
         return e;
     }
 
-    /** Remove every entry with {@code origin} from all files; returns how many were removed. */
+    /** 从所有文件中删除来源为 {@code origin} 的全部条目；返回删除数量。 */
     public synchronized int forget(String origin) {
         int removed = 0;
         for (var f : files()) {
@@ -330,8 +330,8 @@ public class MemoryService {
         cache.remove(path);
     }
 
-    // ---------------------------------------------------------------- search & recall
-    /** BM25 relevance × recency (30-day half-life) × importance/5; untrusted entries × 0.5. */
+    // ---------------------------------------------------------------- 搜索与召回
+    /** BM25 相关度 × 时效性（30 天半衰期）× importance/5；untrusted 条目再 × 0.5。 */
     public List<MemorySearchResult> search(String query, int k, boolean includeDaily, LocalDate today) {
         List<MemoryEntry> es = entries(null).stream().filter(e -> includeDaily || !"daily".equals(e.getTarget())).toList();
         Set<String> q = new HashSet<>(tokenize(query));
@@ -378,7 +378,7 @@ public class MemoryService {
         return out.subList(0, Math.min(k, out.size()));
     }
 
-    /** Core entries whose triggers occur in {@code text} (word match for ASCII, substring for CJK). */
+    /** 触发词出现在 {@code text} 中的核心条目（ASCII 按单词匹配，CJK 按子串匹配）。 */
     public List<MemoryEntry> triggered(String text, String exclude, int limit) {
         String low = text.toLowerCase();
         List<MemoryEntry> hits = new ArrayList<>();
@@ -402,7 +402,7 @@ public class MemoryService {
         return hits.subList(0, Math.min(limit, hits.size()));
     }
 
-    /** target → origin → count */
+    /** target → origin → 数量 */
     public Map<String, Map<String, Integer>> stats() {
         Map<String, Map<String, Integer>> out = new LinkedHashMap<>();
         for (MemoryEntry e : entries(null)) {

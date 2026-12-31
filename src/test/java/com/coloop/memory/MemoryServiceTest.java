@@ -200,7 +200,7 @@ class MemoryServiceTest {
         assertThat(contents(null)).containsExactly("a", "d");
     }
 
-    // ---------------------------------------------------------------- tools + provenance through the loop
+    // ---------------------------------------------------------------- 工具 + 经由 loop 的来源判定
     static final class FakeFetch implements Tool<MemoryTools.SearchArgs> {
         public ToolSpec spec() {
             return ToolSpec.builder().name("fake_fetch").description("fetch").argsType(MemoryTools.SearchArgs.class)
@@ -292,7 +292,7 @@ class MemoryServiceTest {
         store.add("memory", "生产库禁止直接改", "owner", 9, List.of("prod"));
         FakeProvider fake = FakeProvider.of(List.of("ok"));
         RunContext rc = rc("s");
-        rc.setMemorySnapshot(""); // pretend the entry was not injected (e.g. truncated)
+        rc.setMemorySnapshot(""); // 假装该条目未被注入（例如被截断）
         Loops.run(loop(fake, false), rc, "deploy to prod");
         String sent = String.valueOf(fake.getCalls().getFirst().getMessages().getLast().get("content"));
         assertThat(sent).startsWith("deploy to prod").contains("<recalled-memory>").contains("生产库禁止直接改");

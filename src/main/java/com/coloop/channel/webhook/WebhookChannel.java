@@ -21,10 +21,10 @@ import com.coloop.channel.core.Outbound;
 import com.coloop.common.Json;
 
 /**
- * Webhook channel: inbound {@code POST /api/channels/webhook} (HMAC-signed), outbound POST to a URL. Header
- * {@code X-Coloop-Signature: sha256=<hex>} = HMAC-SHA256(secret, raw body). Inbound body
- * {@code {"peer_id", "sender_id", "text"}}; outbound {@code {"peer_id", "text", "kind", "ts"}}, signed the same way.
- * Replies are sent once, when the run ends.
+ * Webhook channel：入站为 {@code POST /api/channels/webhook}（HMAC 签名），出站为 POST 到指定 URL。请求头
+ * {@code X-Coloop-Signature: sha256=<hex>} = HMAC-SHA256(secret, 原始 body)。入站 body 为
+ * {@code {"peer_id", "sender_id", "text"}}；出站为 {@code {"peer_id", "text", "kind", "ts"}}，签名方式相同。
+ * 回复只在 run 结束时发送一次。
  */
 public class WebhookChannel implements ChannelAdapter {
     public static final String SIG_HEADER = "X-Coloop-Signature";
@@ -59,7 +59,7 @@ public class WebhookChannel implements ChannelAdapter {
         }
     }
 
-    /** An empty secret never authenticates. */
+    /** 空 secret 永远无法通过认证。 */
     public static boolean verify(String secret, byte[] body, String header) {
         if (secret == null || secret.isEmpty() || header == null || header.isEmpty()) {
             return false;
@@ -83,7 +83,7 @@ public class WebhookChannel implements ChannelAdapter {
         inbound = null;
     }
 
-    /** Called by the gateway's HTTP endpoint. */
+    /** 由 gateway 的 HTTP 端点调用。 */
     public HttpResult handleHttp(byte[] body, String signature) {
         if (!verify(secret, body, signature)) {
             return new HttpResult(401, Map.of("error", "bad signature"));
@@ -116,7 +116,7 @@ public class WebhookChannel implements ChannelAdapter {
     @Override
     public String send(String peerId, Outbound msg) throws Exception {
         if ("typing".equals(msg.getKind()) || "edit".equals(msg.getKind())) {
-            return null; // webhook replies only once
+            return null; // webhook 只回复一次
         }
         String url = targets.getOrDefault(peerId, outboundUrl);
         if (url == null || url.isEmpty()) {

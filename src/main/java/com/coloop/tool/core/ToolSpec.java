@@ -6,7 +6,7 @@ import java.util.Map;
 import lombok.Builder;
 import lombok.Getter;
 
-/** Tool metadata. {@code argsType} is a plain class whose fields (with initializers as defaults) are the arguments. */
+/** 工具元数据。{@code argsType} 是一个普通类，其字段即参数（字段初始值作为默认值）。 */
 @Getter
 @Builder(toBuilder = true)
 public class ToolSpec {
@@ -15,13 +15,13 @@ public class ToolSpec {
     private final Class<?> argsType;
     @Builder.Default
     private final Capability capability = Capability.READ;
-    /** null → derived: read/network tools run in parallel, write/exec never */
+    /** null → 自动推导：read/network 工具并行执行，write/exec 从不并行 */
     private final Boolean parallelSafe;
     @Builder.Default
     private final double timeoutS = 60.0;
     @Builder.Default
     private final int maxResultChars = 20_000;
-    /** waits on a human (clarify): never run in a parallel batch */
+    /** 需等待人工（clarify）：从不在并行批次中执行 */
     private final boolean interactive;
 
     public boolean isParallelSafe() {

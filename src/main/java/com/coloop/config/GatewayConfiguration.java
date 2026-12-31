@@ -20,7 +20,7 @@ import com.coloop.session.service.SessionService;
 
 import lombok.extern.slf4j.Slf4j;
 
-/** Beans of gateway mode ({@code coloop.mode=gateway}): runtime, WebSocket endpoint, lifecycle. */
+/** gateway 模式（{@code coloop.mode=gateway}）下的 Bean：运行时、WebSocket 端点、生命周期。 */
 @Slf4j
 @Configuration
 @ConditionalOnProperty(name = "coloop.mode", havingValue = "gateway")
@@ -39,7 +39,7 @@ public class GatewayConfiguration {
         return runtime;
     }
 
-    /** Scheduler and channels start once the web server is up. */
+    /** Web 服务器启动后再启动调度器和各渠道。 */
     @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
     public void startServices() {
         if (runtime != null) {
@@ -77,7 +77,7 @@ public class GatewayConfiguration {
     @jakarta.annotation.PreDestroy
     public void drain() {
         if (runtime != null) {
-            runtime.stop(10.0); // drain on SIGTERM / Ctrl+C
+            runtime.stop(10.0); // 收到 SIGTERM / Ctrl+C 时排空
         }
     }
 }

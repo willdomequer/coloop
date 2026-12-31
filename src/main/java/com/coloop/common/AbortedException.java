@@ -1,6 +1,6 @@
 package com.coloop.common;
 
-/** The run was cancelled by the user or the system. */
+/** 运行被用户或系统取消。 */
 public class AbortedException extends ColoopException {
     public AbortedException() {
         super("aborted");

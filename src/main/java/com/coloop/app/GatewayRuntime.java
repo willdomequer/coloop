@@ -26,7 +26,7 @@ import com.coloop.plugin.PluginService;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
-/** The long-lived gateway: session runtime + RPC routes + scheduler + channels, with start/stop lifecycle. */
+/** 常驻的 gateway：会话运行时 + RPC 路由 + 调度器 + 渠道，带 start/stop 生命周期。 */
 @Slf4j
 @Getter
 public class GatewayRuntime {
@@ -55,7 +55,7 @@ public class GatewayRuntime {
                 new CronRpc(cron, () -> scheduler), new ExtensionRpc(plugins, () -> channels)));
     }
 
-    /** Adapters configured under [channels.*]; missing secrets disable a channel with a warning. */
+    /** 在 [channels.*] 下配置的适配器；缺少密钥时禁用该渠道并给出警告。 */
     public static Map<String, ChannelAdapter> configuredChannels(ColoopConfig cfg, java.util.function.Consumer<String> warn) {
         Map<String, ChannelAdapter> out = new LinkedHashMap<>();
         var ch = cfg.getChannels();

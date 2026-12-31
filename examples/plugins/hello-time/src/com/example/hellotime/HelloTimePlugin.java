@@ -17,17 +17,17 @@ import com.coloop.tool.core.ToolContext;
 import com.coloop.tool.core.ToolSpec;
 
 /**
- * hello-time: a minimal Coloop plugin — a {@code world_clock} tool, a prompt hook and a tool guard.
+ * hello-time：一个最小化的 Coloop 插件 —— 包含一个 {@code world_clock} 工具、一个 prompt hook 和一个工具守卫。
  *
- * <p>Build and install: {@code ./build.sh} (copies hello-time.jar to ~/.coloop-java/plugins/).
- * Config (optional, in ~/.coloop-java/coloop.toml):
+ * <p>构建并安装：{@code ./build.sh}（会把 hello-time.jar 复制到 ~/.coloop-java/plugins/）。
+ * 配置（可选，位于 ~/.coloop-java/coloop.toml）：
  * <pre>
  * [plugins]
- * trusted = ["hello-time"]          # run world_clock without approval (it only reads the clock)
+ * trusted = ["hello-time"]          # world_clock 无需审批即可运行（它只读取时钟）
  *
  * [plugins.config.hello-time]
  * default_zones = ["Asia/Shanghai", "Europe/London", "America/New_York"]
- * block_commands = ["shutdown"]     # before_tool_call guard: refuse exec commands containing these words
+ * block_commands = ["shutdown"]     # before_tool_call 守卫：拒绝包含这些词的 exec 命令
  * </pre>
  */
 public class HelloTimePlugin implements ColoopPlugin {

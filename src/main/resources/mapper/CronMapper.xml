@@ -14,7 +14,7 @@
                 #{deliveryJson}, 1, #{nextRunAt}, #{createdBy}, #{createdAt})
     </insert>
 
-    <!-- exact id or prefix (at most two rows, so the service can detect ambiguity) -->
+    <!-- 精确 id 或前缀匹配（最多返回两行，便于 service 检测歧义） -->
     <select id="findJobs" resultType="com.coloop.cron.model.CronJob">
         SELECT <include refid="jobColumns"/> FROM cron_jobs
         WHERE id = #{id} OR id LIKE #{id} || '%' ORDER BY id LIMIT 2
@@ -38,7 +38,7 @@
         UPDATE cron_jobs SET enabled = #{enabled}, next_run_at = #{nextRunAt} WHERE id = #{id}
     </update>
 
-    <!-- advance next_run_at from now (missed fires collapse into this one); a finished one-shot disables itself -->
+    <!-- 从当前时间推进 next_run_at（错过的触发合并为这一次）；已执行完的一次性任务自行禁用 -->
     <update id="markStarted">
         UPDATE cron_jobs SET next_run_at = #{nextRunAt}, last_run_at = #{ts}, last_status = 'running',
                              enabled = CASE WHEN #{nextRunAt} IS NULL THEN 0 ELSE enabled END

@@ -1,4 +1,4 @@
-// Mirror of src/coloop/gateway/protocol.py (protocol v1). tests/test_gateway.py checks method names.
+// 对应 src/coloop/gateway/protocol.py（协议 v1）。tests/test_gateway.py 会校验方法名。
 
 export const PROTOCOL_VERSION = 1
 

@@ -3,7 +3,7 @@ package com.coloop.session.mapper;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
-/** Schema bookkeeping; DDL itself lives in {@code db/schema-v*.sql}. */
+/** Schema 版本记录；DDL 本身位于 {@code db/schema-v*.sql}。 */
 @Mapper
 public interface SchemaMapper {
     void createVersionTable();

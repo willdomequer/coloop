@@ -16,7 +16,7 @@ import com.coloop.gateway.protocol.ProtocolException;
 import com.coloop.gateway.service.GatewayService;
 import com.coloop.plugin.PluginService;
 
-/** plugins.list, channels.list, channels.pair. */
+/** 扩展类 RPC：plugins.list, channels.list, channels.pair. */
 public class ExtensionRpc implements RpcHandler {
     private final PluginService plugins;
     private final Supplier<ChannelRouter> channels;

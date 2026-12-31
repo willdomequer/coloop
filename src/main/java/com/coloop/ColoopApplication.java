@@ -4,7 +4,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 import com.coloop.cli.ColoopCli;
 
-/** Entry point: picocli parses the command line; commands start the Spring context they need. */
+/** 程序入口：由 picocli 解析命令行；各命令按需启动所需的 Spring 上下文。 */
 @SpringBootApplication
 public class ColoopApplication {
     public static void main(String[] args) {

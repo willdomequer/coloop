@@ -13,7 +13,7 @@ import com.coloop.gateway.service.GatewayHttpService;
 
 import lombok.RequiredArgsConstructor;
 
-/** HTTP surface of the gateway. Controllers only translate HTTP ↔ service calls. */
+/** gateway 的 HTTP 接口层。Controller 只负责 HTTP ↔ service 调用的转换。 */
 @RestController
 @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "coloop.mode", havingValue = "gateway")
 @RequiredArgsConstructor

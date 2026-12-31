@@ -35,7 +35,7 @@ export const useConnection = defineStore('connection', {
       try {
         this.hello = await c.connect()
       } catch {
-        /* state listener already reflects the failure */
+        /* 状态监听器已反映该失败 */
       }
     },
     saveToken(t: string) {
@@ -68,7 +68,7 @@ export const useConnection = defineStore('connection', {
         }
       }
     },
-    /** Events are not replayed: after (re)connect pull the list and the open session's state. */
+    /** 事件不会重放：（重新）连接后拉取会话列表及当前打开会话的状态。 */
     async resync() {
       await this.refreshSessions()
       const chat = useChatStore()

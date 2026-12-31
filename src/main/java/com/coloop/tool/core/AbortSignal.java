@@ -4,8 +4,8 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * Cooperative cancellation for one run. {@link #set()} interrupts every thread currently registered with
- * {@link #enter()} (model streams, tool threads), and notifies listeners (approval waits).
+ * 单次运行的协作式取消。{@link #set()} 会中断当前通过 {@link #enter()} 注册的所有线程
+ * （模型流、工具线程），并通知监听器（审批等待）。
  */
 public final class AbortSignal {
     private volatile boolean set;
@@ -25,7 +25,7 @@ public final class AbortSignal {
         listeners.forEach(Runnable::run);
     }
 
-    /** Register the current thread; close the returned handle when the interruptible section ends. */
+    /** 注册当前线程；可中断区段结束时关闭返回的句柄。 */
     public AutoCloseable enter() {
         Thread t = Thread.currentThread();
         threads.add(t);
@@ -34,7 +34,7 @@ public final class AbortSignal {
         }
         return () -> {
             threads.remove(t);
-            Thread.interrupted(); // a late interrupt must not leak into unrelated work
+            Thread.interrupted(); // 迟到的中断不能泄漏到无关的工作中
         };
     }
 

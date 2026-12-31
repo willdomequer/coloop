@@ -32,7 +32,7 @@ import com.coloop.llm.model.LlmEvent;
 import com.coloop.llm.provider.FakeProvider;
 import com.coloop.llm.provider.ProviderFactory;
 
-/** Real Spring Boot + Tomcat on a random port; protocol exercised through a WebSocket client. */
+/** 在随机端口上运行真实的 Spring Boot + Tomcat；通过 WebSocket 客户端测试协议。 */
 class GatewayWebSocketTest {
     @TempDir
     static Path home;
@@ -165,14 +165,14 @@ class GatewayWebSocketTest {
         assertThat(page.statusCode()).isEqualTo(200);
         assertThat(page.body()).containsAnyOf("Coloop Gateway is running", "<div id=\"app\">");
         var asset = java.util.regex.Pattern.compile("/assets/[\\w.-]+\\.js").matcher(page.body());
-        if (asset.find()) { // console built → hashed assets are served as static resources
+        if (asset.find()) { // 控制台已构建 → 带哈希的资源作为静态资源提供
             var js = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + asset.group())).build(),
                     HttpResponse.BodyHandlers.ofString());
             assertThat(js.statusCode()).isEqualTo(200);
         }
         var hook = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/channels/webhook"))
                 .POST(HttpRequest.BodyPublishers.ofString("{}")).build(), HttpResponse.BodyHandlers.ofString());
-        assertThat(hook.statusCode()).isEqualTo(404); // secret env not set → channel disabled
+        assertThat(hook.statusCode()).isEqualTo(404); // 未设置 secret 环境变量 → 渠道被禁用
         assertThat(ctx.getBean(GatewayRuntime.class).getChannels()).isNull();
     }
 }

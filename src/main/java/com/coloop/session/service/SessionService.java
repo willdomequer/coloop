@@ -27,7 +27,7 @@ import com.coloop.session.model.UsageTotals;
 
 import lombok.RequiredArgsConstructor;
 
-/** Sessions, transcripts (with full-text index), runs and checkpoints. */
+/** 会话、会话记录（含全文索引）、运行记录与检查点。 */
 @Service
 @RequiredArgsConstructor
 public class SessionService {
@@ -36,7 +36,7 @@ public class SessionService {
     private final RunMapper runMapper;
     private final CompactionMapper compactionMapper;
 
-    // ---------------------------------------------------------------- sessions
+    // ---------------------------------------------------------------- 会话
     @Transactional
     public void ensureSession(String id, Path workspace, String title, String agentId, String key,
                                            String kind) {
@@ -58,7 +58,7 @@ public class SessionService {
         return sessionMapper.findById(id);
     }
 
-    /** Exact id, or a unique id prefix. */
+    /** 精确 id，或唯一的 id 前缀。 */
     public SessionEntity find(String prefix) {
         SessionEntity exact = get(prefix);
         if (exact != null) {
@@ -87,8 +87,8 @@ public class SessionService {
         sessionMapper.delete(id);
     }
 
-    // ---------------------------------------------------------------- messages
-    /** Append one message; returns its seq (1-based, monotonic within the session). */
+    // ---------------------------------------------------------------- 消息
+    /** 追加一条消息；返回其 seq（从 1 开始，会话内单调递增）。 */
     @Transactional
     public int append(String sessionId, Map<String, Object> msg, String runId) {
         String ts = Texts.nowIso();
@@ -111,7 +111,7 @@ public class SessionService {
         return messageMapper.contentsOf(sessionId).stream().map(Json::readMap).toList();
     }
 
-    /** Plain text used for full-text search (content + tool call names/arguments). */
+    /** 用于全文搜索的纯文本（内容 + 工具调用名称/参数）。 */
     public static String messageText(Map<String, Object> msg) {
         List<String> parts = new ArrayList<>();
         Object content = msg.get("content");
@@ -135,8 +135,8 @@ public class SessionService {
     }
 
     /**
-     * Full-text search over raw transcripts. Terms are ANDed; 3+ character terms use the trigram index, shorter
-     * ones (e.g. two-character Chinese words) fall back to a substring scan.
+     * 在原始会话记录上做全文搜索。各词之间为 AND 关系；3 个及以上字符的词走 trigram 索引，更短的词
+     * （如两个字的中文词）退化为子串扫描。
      */
     public List<SearchHit> search(String query, int limit, String sessionId, String excludeRunId,
                                   String excludeSessionId) {
@@ -161,7 +161,7 @@ public class SessionService {
                 r.getTitle() == null ? "" : r.getTitle())).toList();
     }
 
-    /** A window of {@code text} around the first matched term, matches wrapped in « ». */
+    /** {@code text} 中围绕第一个匹配词的片段，匹配内容用 « » 包裹。 */
     static String snippet(String text, List<String> terms) {
         String flat = String.join(" ", text.trim().split("\\s+"));
         String low = flat.toLowerCase();
@@ -176,7 +176,7 @@ public class SessionService {
         return (start > 0 ? "…" : "") + piece + (start + width < flat.length() ? "…" : "");
     }
 
-    // ---------------------------------------------------------------- runs
+    // ---------------------------------------------------------------- 运行记录
     public void startRun(String runId, String sessionId, String model, String promptHash) {
         runMapper.upsertStart(RunEntity.builder().id(runId).sessionId(sessionId).status("running").model(model)
                 .promptHash(promptHash).startedAt(Texts.nowIso()).build());
@@ -191,7 +191,7 @@ public class SessionService {
         return runMapper.usageOf(sessionId);
     }
 
-    // ---------------------------------------------------------------- compactions
+    // ---------------------------------------------------------------- 压缩记录
     public void addCompaction(String sessionId, int coverageToSeq, String summary, int before, int after) {
         compactionMapper.insert(CompactionEntity.builder().sessionId(sessionId).coverageToSeq(coverageToSeq)
                 .summary(summary).tokensBefore(before).tokensAfter(after).createdAt(Texts.nowIso()).build());

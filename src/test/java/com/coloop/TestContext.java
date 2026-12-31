@@ -8,7 +8,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-/** Spring context on a throwaway SQLite file and COLOOP_HOME (never the user's real state directory). */
+/** 基于临时 SQLite 文件和临时 COLOOP_HOME 的 Spring 上下文（绝不使用用户真实的状态目录）。 */
 @SpringBootTest
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 public abstract class TestContext {

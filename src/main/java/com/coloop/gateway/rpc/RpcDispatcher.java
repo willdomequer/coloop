@@ -7,7 +7,7 @@ import java.util.Map;
 import com.coloop.gateway.protocol.ProtocolException;
 import com.coloop.gateway.service.GatewayService;
 
-/** Routes a method name to the handler that serves it. */
+/** 将方法名路由到负责该方法的处理器。 */
 public class RpcDispatcher {
     private final Map<String, RpcHandler> byMethod = new HashMap<>();
 

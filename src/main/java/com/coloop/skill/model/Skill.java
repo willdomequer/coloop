@@ -11,15 +11,15 @@ import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.Data;
 
-/** A directory with a SKILL.md (frontmatter + instructions). Only name + description go into the prompt. */
+/** 包含 SKILL.md（frontmatter + 说明）的目录。只有 name + description 会进入提示词。 */
 @Data
 @Builder
 public class Skill {
     private String name;
     private String description;
-    /** the skill directory (or classpath location for builtin skills) */
+    /** 技能目录（内置技能则为 classpath 位置） */
     private Path path;
-    /** workspace | personal | learned | builtin | plugin */
+    /** 来源：workspace | personal | learned | builtin | plugin */
     private String source;
     private String version;
     @Builder.Default
@@ -30,7 +30,7 @@ public class Skill {
     private boolean available = true;
     @Builder.Default
     private List<String> missingTools = new ArrayList<>();
-    /** full SKILL.md text for builtin skills loaded from the classpath */
+    /** 从 classpath 加载的内置技能的完整 SKILL.md 文本 */
     private String inlineBody;
 
     public String body() {
@@ -61,7 +61,7 @@ public class Skill {
                 }
             });
         } catch (IOException ignored) {
-            // unreadable: no bundled files listed
+            // 不可读：不列出附带文件
         }
         return out;
     }

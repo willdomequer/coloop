@@ -27,12 +27,12 @@ import com.coloop.tool.core.ToolRegistry;
 import lombok.Getter;
 
 /**
- * Runs isolated child agents. Each child gets its own session ({@code kind=subagent}), an empty history, its own
- * budget, and shares the parent's router, storage, memory and approval service, but:
+ * 运行相互隔离的子 agent。每个子 agent 拥有独立会话（{@code kind=subagent}）、空历史和独立预算，
+ * 并共享父级的 router、存储、memory 和审批服务，但：
  * <ul>
- *   <li>its permission mode is the stricter of the parent's and {@code ask}</li>
- *   <li>at the last allowed depth {@code delegate_task} is removed (no unbounded recursion); {@code clarify} too</li>
- *   <li>≤ maxParallel children per call, ≤ maxGlobal process-wide, timeoutS each</li>
+ *   <li>其权限模式取父级模式与 {@code ask} 中更严格者</li>
+ *   <li>在允许的最大深度时移除 {@code delegate_task}（避免无限递归）；{@code clarify} 同样移除</li>
+ *   <li>每次调用 ≤ maxParallel 个子 agent，全进程 ≤ maxGlobal 个，每个限时 timeoutS</li>
  * </ul>
  */
 public class SubagentService {
@@ -50,7 +50,7 @@ public class SubagentService {
     private final AtomicInteger active = new AtomicInteger();
     @Getter
     private volatile int peak;
-    /** child session → parent session */
+    /** 子会话 → 父会话 */
     private final Map<String, String> parents = new ConcurrentHashMap<>();
 
     public SubagentService(int maxDepth, int maxParallel, int maxGlobal, int maxTurns, double timeoutS) {
@@ -62,7 +62,7 @@ public class SubagentService {
         this.global = new Semaphore(maxGlobal);
     }
 
-    /** The top-level session a (possibly nested) sub-agent works for — where approvals must surface. */
+    /** （可能嵌套的）子 agent 所服务的顶层会话 —— 审批必须在此呈现。 */
     public String rootSession(String sessionId) {
         Set<String> seen = new HashSet<>();
         String s = sessionId;
@@ -78,7 +78,7 @@ public class SubagentService {
             if ("delegate_task".equals(name) && depth >= maxDepth) {
                 continue;
             }
-            if ("clarify".equals(name)) { // nobody is there to answer a child's question
+            if ("clarify".equals(name)) { // 没有人能回答子 agent 的提问
                 continue;
             }
             reg.register(parent.get(name));
@@ -134,7 +134,7 @@ public class SubagentService {
         AgentLoop child = new AgentLoop(parent.getRouter(), childRegistry(parent.getRegistry(), depth),
                 parent.getWorkspace(), parent.getConfig(), parent.getStore(), parent.getApprovals(), parent.getMemory(),
                 parent.getSkills());
-        child.setMeter(parent.getMeter()); // usage rolls up into the parent's totals
+        child.setMeter(parent.getMeter()); // 用量汇总计入父级总数
         child.setHooks(parent.getHooks());
         child.setDepth(depth);
         child.getExtraServices().putAll(parent.getExtraServices());

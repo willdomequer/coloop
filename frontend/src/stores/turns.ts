@@ -2,18 +2,18 @@ import type { ChatItem } from './chat'
 
 export interface Turn {
   user: Extract<ChatItem, { kind: 'user' }> | null
-  /** reasoning, tool calls, intermediate assistant text and info notices — foldable */
+  /** 推理过程、工具调用、中间 assistant 文本与提示信息——可折叠 */
   process: ChatItem[]
-  /** the final reply of the round (last assistant text not followed by a tool call) */
+  /** 本轮的最终回复（其后没有工具调用的最后一段 assistant 文本） */
   answer: Extract<ChatItem, { kind: 'assistant' }> | null
-  /** errors / interruptions — always visible */
+  /** 错误 / 中断——始终可见 */
   alerts: ChatItem[]
   toolCount: number
   failedTools: number
   hasReasoning: boolean
 }
 
-/** Split the flat item list into rounds that start at each user message. */
+/** 将扁平的 item 列表按每条用户消息切分为若干轮。 */
 export function groupTurns(items: ChatItem[]): Turn[] {
   const turns: Turn[] = []
   let body: ChatItem[] = []
@@ -39,7 +39,7 @@ function buildTurn(user: Turn['user'], body: ChatItem[]): Turn {
   const isAlert = (i: ChatItem) => i.kind === 'notice' && (i.tone === 'error' || i.text === '已中断当前回复')
   const alerts = body.filter(isAlert)
   const rest = body.filter((i) => !isAlert(i))
-  // the answer is the trailing assistant text: nothing but notices may follow it
+  // 回答是末尾的 assistant 文本：其后只能跟提示信息
   let answerIdx = -1
   for (let k = rest.length - 1; k >= 0; k--) {
     const it = rest[k]!

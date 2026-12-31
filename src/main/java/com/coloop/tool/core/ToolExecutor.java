@@ -19,8 +19,8 @@ import com.coloop.security.ApprovalService;
 import lombok.Setter;
 
 /**
- * Runs a batch of tool calls: parallel-safe tools concurrently (bounded), the rest sequentially; results keep
- * call order. Arguments are validated, plugin hooks applied, approvals asked, timeouts enforced, output truncated.
+ * 执行一批工具调用：可并行的工具并发执行（有上限），其余顺序执行；结果保持调用顺序。
+ * 会校验参数、应用插件 hook、请求审批、强制超时并截断输出。
  */
 public class ToolExecutor {
     static final String TRUNCATION_NOTE = "\n… [truncated]";
@@ -46,7 +46,7 @@ public class ToolExecutor {
         this.maxParallel = maxParallel;
     }
 
-    /** Execute a batch; throws {@link AbortedException} when the run is aborted while tools are running. */
+    /** 执行一个批次；若工具运行期间本次运行被中止，则抛出 {@link AbortedException}。 */
     public List<ToolResult> runBatch(List<Call> calls, ToolContext ctx) {
         ToolResult[] results = new ToolResult[calls.size()];
         List<Integer> parallel = new ArrayList<>();
@@ -137,7 +137,7 @@ public class ToolExecutor {
             if (!outcome.allowed()) {
                 return new ToolResult(callId, false, outcome.message(), 0);
             }
-            start[0] = System.nanoTime(); // human time is not tool time
+            start[0] = System.nanoTime(); // 人工等待时间不计入工具耗时
         }
         double timeout = spec.getTimeoutS() > 0 ? Math.min(spec.getTimeoutS(), defaultTimeoutS) : defaultTimeoutS;
         Object boundArgs = args;

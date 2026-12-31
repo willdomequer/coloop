@@ -24,7 +24,7 @@ import com.coloop.tool.core.ToolSpec;
 
 import lombok.Data;
 
-/** skill_list, skill_view, skill_manage (opt-in workshop). */
+/** skill_list、skill_view、skill_manage（需显式开启的技能工坊）。 */
 public final class SkillTools {
     static final int MAX_VIEW_CHARS = 30_000;
 

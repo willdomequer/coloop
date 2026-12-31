@@ -23,8 +23,8 @@ import com.coloop.gateway.protocol.Protocol;
 import lombok.Getter;
 
 /**
- * Minimal gateway client (protocol v1) used by the remote CLI and tests. Event handlers run on their own virtual
- * threads, so a handler may call {@link #request} (e.g. to answer an approval) without stalling the reader.
+ * 最小化的 gateway 客户端（协议 v1），供远程 CLI 和测试使用。事件处理器运行在独立的虚拟线程上，
+ * 因此处理器可以调用 {@link #request}（例如答复审批）而不会卡住读取线程。
  */
 public class GatewayClient implements AutoCloseable {
     public static class RpcException extends RuntimeException {
@@ -37,15 +37,23 @@ public class GatewayClient implements AutoCloseable {
         }
     }
 
+    @Getter
     private final String url;
     private final String token;
     private final String name;
     private WebSocket ws;
     private final Map<String, CompletableFuture<Map<String, Object>>> pending = new ConcurrentHashMap<>();
     private final AtomicLong seq = new AtomicLong();
+    /** 最近的事件帧（有界），供轮询调用方和测试使用 */
     @Getter
     private final LinkedBlockingQueue<Map<String, Object>> events = new LinkedBlockingQueue<>();
     private final List<Consumer<Map<String, Object>>> handlers = new CopyOnWriteArrayList<>();
+    /** 处理器在同一线程上按到达顺序执行（流式 delta 不能乱序） */
+    private final LinkedBlockingQueue<Map<String, Object>> inbox = new LinkedBlockingQueue<>();
+    private Thread dispatcher;
+    /** 连接断开时完成 */
+    @Getter
+    private final CompletableFuture<Void> closed = new CompletableFuture<>();
     @Getter
     private Map<String, Object> hello;
     private final Object sendLock = new Object();
@@ -65,6 +73,7 @@ public class GatewayClient implements AutoCloseable {
     }
 
     public Map<String, Object> connect() throws Exception {
+        dispatcher = Thread.ofVirtual().name("gateway-client-events").start(this::deliver);
         ws = HttpClient.newHttpClient().newWebSocketBuilder().connectTimeout(Duration.ofSeconds(10))
                 .buildAsync(URI.create(url), new Listener()).get(15, TimeUnit.SECONDS);
         Map<String, Object> params = new LinkedHashMap<>();
@@ -113,10 +122,39 @@ public class GatewayClient implements AutoCloseable {
             }
         } else if ("event".equals(frame.get("type"))) {
             events.add(frame);
+            while (events.size() > 1000) {
+                events.poll();
+            }
+            inbox.add(frame);
+        }
+    }
+
+    private void deliver() {
+        while (true) {
+            Map<String, Object> frame;
+            try {
+                frame = inbox.take();
+            } catch (InterruptedException e) {
+                return;
+            }
             for (var h : handlers) {
-                Thread.ofVirtual().start(() -> h.accept(frame));
+                try {
+                    h.accept(frame);
+                } catch (RuntimeException ignored) {
+                    // 某个处理器失败不能中断事件分发
+                }
             }
         }
+    }
+
+    public boolean isClosed() {
+        return closed.isDone();
+    }
+
+    private void fail(String code) {
+        RpcException e = new RpcException(code, "connection closed");
+        pending.values().forEach(f -> f.completeExceptionally(e));
+        closed.complete(null);
     }
 
     final class Listener implements WebSocket.Listener {
@@ -129,7 +167,7 @@ public class GatewayClient implements AutoCloseable {
                 try {
                     dispatch(Json.readMap(buf.toString()));
                 } catch (RuntimeException ignored) {
-                    // malformed frame
+                    // 格式错误的帧
                 }
                 buf.setLength(0);
             }
@@ -139,9 +177,13 @@ public class GatewayClient implements AutoCloseable {
 
         @Override
         public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
-            RpcException e = new RpcException(statusCode == 4401 ? "unauthorized" : "closed", "connection closed");
-            pending.values().forEach(f -> f.completeExceptionally(e));
+            fail(statusCode == 4401 ? "unauthorized" : "closed");
             return null;
+        }
+
+        @Override
+        public void onError(WebSocket webSocket, Throwable error) {
+            fail("closed");
         }
     }
 
@@ -150,5 +192,9 @@ public class GatewayClient implements AutoCloseable {
         if (ws != null) {
             ws.abort();
         }
+        if (dispatcher != null) {
+            dispatcher.interrupt();
+        }
+        closed.complete(null);
     }
 }

@@ -27,12 +27,12 @@ import lombok.Getter;
 import lombok.Setter;
 
 /**
- * Applies the permission policy and asks a human when the verdict is ASK.
+ * 应用权限策略，判定为 ASK 时询问人工。
  * <ul>
- *   <li>hardline / read-only denials go back to the model with a clear reason</li>
- *   <li>"allow for this session" remembers {@code tool:rule}, so similar commands are not asked again</li>
- *   <li>denial breaker: after 3 consecutive human denials the model is told to stop and explain</li>
- *   <li>every non-trivial decision goes to the audit ledger (no command content)</li>
+ *   <li>hardline / 只读模式下的拒绝会附带明确原因返回给模型</li>
+ *   <li>"本会话允许" 会记住 {@code tool:rule}，类似命令不再重复询问</li>
+ *   <li>拒绝熔断：人工连续拒绝 3 次后，告知模型停止并说明原因</li>
+ *   <li>所有非平凡的决策都记入审计账本（不含命令内容）</li>
  * </ul>
  */
 public class ApprovalService {
@@ -138,7 +138,7 @@ public class ApprovalService {
         }
     }
 
-    /** One prompt per session at a time; human time is bounded by {@code timeoutS}. */
+    /** 每个会话同一时刻只弹出一个询问；人工等待时间受 {@code timeoutS} 限制。 */
     private String ask(ApprovalRequest req, String sessionId) {
         ApprovalHandler h = handler;
         if (h == null) {
@@ -168,7 +168,7 @@ public class ApprovalService {
                 return ApprovalRequest.DENY;
             }
         } finally {
-            exec.shutdownNow(); // never wait for a handler that ignores interruption
+            exec.shutdownNow(); // 绝不等待忽略中断的 handler
             lock.unlock();
         }
     }

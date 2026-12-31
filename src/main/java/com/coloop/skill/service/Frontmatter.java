@@ -7,7 +7,7 @@ import java.util.Map;
 
 import com.coloop.skill.model.SkillException;
 
-/** Minimal YAML frontmatter: {@code key: value}, {@code key: [a, b]}, block lists and folded strings. */
+/** 极简 YAML frontmatter：支持 {@code key: value}、{@code key: [a, b]}、块列表和折叠字符串。 */
 public final class Frontmatter {
     public record Parsed(Map<String, Object> meta, String body) {
     }

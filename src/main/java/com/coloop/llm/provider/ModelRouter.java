@@ -15,7 +15,7 @@ import com.coloop.llm.model.LlmStream;
 
 import lombok.Getter;
 
-/** Primary + fallback chain: retries transient errors with backoff (never mid-stream), then falls back. */
+/** 主模型 + 备用链：对瞬时错误退避重试（流中途绝不重试），之后切换到备用模型。 */
 public class ModelRouter implements LlmStream {
     @Getter
     private final Map.Entry<String, Provider> primary;

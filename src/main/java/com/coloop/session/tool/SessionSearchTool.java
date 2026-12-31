@@ -16,7 +16,7 @@ import com.coloop.tool.core.ToolSpec;
 
 import lombok.Data;
 
-/** session_search: past conversations, including turns compacted away. */
+/** session_search：搜索过往对话，包括已被压缩掉的轮次。 */
 public final class SessionSearchTool implements Tool<SessionSearchTool.Args> {
     @Data
     public static class Args {
@@ -42,7 +42,7 @@ public final class SessionSearchTool implements Tool<SessionSearchTool.Args> {
         }
         String sid = ctx.getSessionId();
         List<SearchHit> hits = store.search(a.getQuery(), a.getLimit(), "current".equals(a.getScope()) ? sid : null,
-                ctx.getRunId() == null || ctx.getRunId().isEmpty() ? null : ctx.getRunId(), // the question itself is not a result
+                ctx.getRunId() == null || ctx.getRunId().isEmpty() ? null : ctx.getRunId(), // 问题本身不算作结果
                 "others".equals(a.getScope()) ? sid : null);
         if (hits.isEmpty()) {
             return "no past messages match '" + a.getQuery() + "'";

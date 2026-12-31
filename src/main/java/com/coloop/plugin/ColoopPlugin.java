@@ -1,9 +1,9 @@
 package com.coloop.plugin;
 
 /**
- * Plugin SPI. Implementations are discovered with {@link java.util.ServiceLoader} — from the application classpath
- * and from jars in {@code <home>/plugins} and {@code <workspace>/.coloop/plugins} (each jar declares its
- * implementation in {@code META-INF/services/com.coloop.plugin.ColoopPlugin}).
+ * 插件 SPI。实现类通过 {@link java.util.ServiceLoader} 发现 —— 来源包括应用 classpath，
+ * 以及 {@code <home>/plugins} 和 {@code <workspace>/.coloop/plugins} 中的 jar（每个 jar 在
+ * {@code META-INF/services/com.coloop.plugin.ColoopPlugin} 中声明其实现类）。
  */
 public interface ColoopPlugin {
     String name();
@@ -16,7 +16,7 @@ public interface ColoopPlugin {
         return "";
     }
 
-    /** e.g. {@code ">=0.1,<0.2"}; empty = any */
+    /** 例如 {@code ">=0.1,<0.2"}；为空表示任意版本 */
     default String requiresColoop() {
         return "";
     }

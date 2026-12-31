@@ -53,14 +53,14 @@ import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * The one authority over sessions, runs, queues, approvals and event fan-out. Transport-agnostic: a
- * {@link Connection} is anything that can receive frames.
- * <p>Queue modes for a message arriving while the session is busy:
+ * 会话、run、队列、审批和事件扇出的唯一权威。与传输无关：
+ * {@link Connection} 是任何能接收帧的对象。
+ * <p>会话忙碌时到达的消息的排队模式：
  * <ul>
- *   <li>{@code followup} (default): run after the current run, in arrival order</li>
- *   <li>{@code steer}: injected into the current run at its next safe point</li>
- *   <li>{@code collect}: buffered; merged on {@code chat.flush} or after {@code collectWindowS} of quiet</li>
- *   <li>{@code interrupt}: abort the current run, then run this message next</li>
+ *   <li>{@code followup}（默认）：在当前 run 之后按到达顺序执行</li>
+ *   <li>{@code steer}：在当前 run 的下一个安全点注入</li>
+ *   <li>{@code collect}：先缓冲；在 {@code chat.flush} 时或静默 {@code collectWindowS} 后合并</li>
+ *   <li>{@code interrupt}：中止当前 run，然后紧接着执行这条消息</li>
  * </ul>
  */
 @Slf4j
@@ -110,7 +110,7 @@ public class GatewayService {
     record Pending(String kind, String sessionKey, Map<String, Object> payload, CompletableFuture<Object> future) {
     }
 
-    /** session id of the run executing on this thread (tool calls inherit it) — routes clarify questions */
+    /** 当前线程上执行的 run 所属的会话 id（工具调用会继承它）—— 用于路由 clarify 提问 */
     private static final InheritableThreadLocal<String> CURRENT_SESSION = new InheritableThreadLocal<>();
 
     @Getter
@@ -133,7 +133,7 @@ public class GatewayService {
     private final long startedAt = System.currentTimeMillis();
     @Getter
     private volatile boolean draining;
-    /** (spec) → provider; tests replace it */
+    /** (spec) → provider；测试中会替换它 */
     @Setter
     private java.util.function.Function<String, Provider> providerFactory = ProviderFactory::create;
     @Setter
@@ -150,7 +150,7 @@ public class GatewayService {
         loop.setClarifyHandler(this::clarifyHandler);
     }
 
-    // ---------------------------------------------------------------- connections
+    // ---------------------------------------------------------------- 连接
     public ClientInfo attach(Connection conn, String name, String version) {
         ClientInfo info = new ClientInfo(conn, name, version);
         clients.put(conn.id(), info);
@@ -186,7 +186,7 @@ public class GatewayService {
         return h;
     }
 
-    // ---------------------------------------------------------------- event fan-out
+    // ---------------------------------------------------------------- 事件扇出
     private void send(ClientInfo c, Map<String, Object> frame) {
         try {
             c.conn.send(frame);
@@ -220,7 +220,7 @@ public class GatewayService {
         broadcastAll("session", p);
     }
 
-    // ---------------------------------------------------------------- sessions
+    // ---------------------------------------------------------------- 会话
     String defaultMode() {
         return PermissionPolicy.normalizeMode(loop.getConfig().getPermissions().getMode());
     }
@@ -245,7 +245,7 @@ public class GatewayService {
         return rt;
     }
 
-    /** Accept a full id or an unambiguous stored prefix. */
+    /** 接受完整 id 或无歧义的已存储前缀。 */
     public String resolveKey(String key) {
         if (key == null || key.isEmpty() || sessions.containsKey(key) || loop.getStore() == null) {
             return key;
@@ -254,7 +254,7 @@ public class GatewayService {
         return s != null ? s.getId() : key;
     }
 
-    // ---------------------------------------------------------------- chat
+    // ---------------------------------------------------------------- 对话
     public Map<String, Object> chatSend(ClientInfo client, Map<String, Object> params) {
         if (draining) {
             throw new ProtocolException("draining", "gateway is shutting down");
@@ -357,7 +357,7 @@ public class GatewayService {
         }
     }
 
-    /** One worker per session: runs are strictly sequential within a session. */
+    /** 每个会话一个 worker：同一会话内的 run 严格串行。 */
     private void work(SessionRuntime rt) {
         while (true) {
             Queued item;
@@ -369,7 +369,7 @@ public class GatewayService {
                 }
             }
             try {
-                slots.acquire(); // global concurrency cap across sessions
+                slots.acquire(); // 跨会话的全局并发上限
             } catch (InterruptedException e) {
                 return;
             }
@@ -418,13 +418,13 @@ public class GatewayService {
                     "phase", "error", "error", summary.get("error")));
         } finally {
             CURRENT_SESSION.remove();
-            synchronized (rt) { // same lock as chatSend's steer check: nothing slips in between
+            synchronized (rt) { // 与 chatSend 的 steer 检查使用同一把锁：中间不会有消息漏进来
                 List<String> late = new ArrayList<>();
                 for (String s; (s = rt.rc.getInbox().poll()) != null; ) {
                     late.add(s);
                 }
                 if (!late.isEmpty() && !"aborted".equals(summary.get("status"))) {
-                    // steer text that arrived after the run's last safe point becomes the next run, not lost
+                    // 在 run 最后一个安全点之后到达的 steer 文本会成为下一个 run，不会丢失
                     Queued next = new Queued(Texts.newId(), String.join("\n\n", late));
                     runs.put(next.runId(), new CompletableFuture<>());
                     rt.queue.addFirst(next);
@@ -572,13 +572,13 @@ public class GatewayService {
         return Map.of("compacted", true, "covered", cp.covered(), "beforeTokens", before, "afterTokens", after);
     }
 
-    // ---------------------------------------------------------------- approvals / clarify
+    // ---------------------------------------------------------------- 审批 / clarify
     String rootSession(String sessionId) {
         SubagentService mgr = loop.service(SubagentService.class);
         return mgr != null ? mgr.rootSession(sessionId) : sessionId;
     }
 
-    /** A sub-agent's approval surfaces in the session the user is actually watching. */
+    /** 子 agent 的审批会出现在用户实际在看的会话中。 */
     String approvalHandler(ApprovalRequest req) {
         String key = rootSession(req.sessionId());
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -629,7 +629,7 @@ public class GatewayService {
         }
     }
 
-    /** Publish a request, block until answered or the session's run is aborted (→ null), then publish resolved. */
+    /** 发布请求，阻塞直到得到答复或会话的 run 被中止（→ null），然后发布 resolved。 */
     Object ask(String kind, String pid, String key, Map<String, Object> payload) {
         CompletableFuture<Object> fut = new CompletableFuture<>();
         pending.put(pid, new Pending(kind, key, payload, fut));
@@ -684,7 +684,7 @@ public class GatewayService {
         return pending.values().stream().filter(p -> "approval".equals(p.kind())).map(Pending::payload).toList();
     }
 
-    // ---------------------------------------------------------------- config / models
+    // ---------------------------------------------------------------- 配置 / 模型
     public Map<String, Object> configView() {
         ColoopConfig cfg = loop.getConfig();
         Map<String, Object> out = new LinkedHashMap<>();
@@ -715,7 +715,7 @@ public class GatewayService {
                 cfg.getPermissions().setMode(mode);
                 String sk = str(params.get("sessionKey"));
                 Collection<SessionRuntime> targets = sk.isEmpty() ? sessions.values() : List.of(runtime(sk, true));
-                targets.forEach(rt -> rt.rc.setPermissionMode(mode)); // frozen per run: applies from the next run
+                targets.forEach(rt -> rt.rc.setPermissionMode(mode)); // 每个 run 内固定不变：从下一个 run 开始生效
             }
             default -> throw new ProtocolException("bad_request", "settable keys: model.primary, permissions.mode");
         }
@@ -780,7 +780,7 @@ public class GatewayService {
         return out;
     }
 
-    // ---------------------------------------------------------------- status / lifecycle
+    // ---------------------------------------------------------------- 状态 / 生命周期
     public Map<String, Object> status() {
         Map<String, Object> s = new LinkedHashMap<>();
         s.put("server", Protocol.SERVER);
@@ -800,7 +800,7 @@ public class GatewayService {
         return s;
     }
 
-    /** Stop accepting work, let running turns finish within {@code graceS}, then abort the rest. */
+    /** 停止接收新任务，让运行中的轮次在 {@code graceS} 内完成，然后中止剩余的。 */
     public void shutdown(double graceS, Consumer<Double> beforeDrain) {
         draining = true;
         broadcastAll("gateway", Map.of("phase", "draining"));

@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 
 import com.coloop.cron.model.ScheduleException;
 
-/** 5-field cron, {@code every 30m}, {@code @once <ISO time>}, and @hourly/@daily/@weekly/… aliases. */
+/** 5 字段 cron、{@code every 30m}、{@code @once <ISO time>}，以及 @hourly/@daily/@weekly/… 等别名。 */
 public record Schedule(String kind, String expr, List<Set<Integer>> fields, boolean domStar, boolean dowStar,
                        Duration interval, LocalDateTime at, ZoneId atZone) {
     public static final Duration MIN_INTERVAL = Duration.ofMinutes(1);
@@ -81,7 +81,7 @@ public record Schedule(String kind, String expr, List<Set<Integer>> fields, bool
         List<Set<Integer>> fields = new java.util.ArrayList<>();
         for (int i = 0; i < 5; i++) {
             Set<Integer> values = field(parts[i], BOUNDS[i][0], BOUNDS[i][1]);
-            if (i == 4 && values.remove(7)) { // 7 == Sunday
+            if (i == 4 && values.remove(7)) { // 7 == 周日
                 values.add(0);
             }
             fields.add(Set.copyOf(values));
@@ -136,7 +136,7 @@ public record Schedule(String kind, String expr, List<Set<Integer>> fields, bool
         return Integer.parseInt(s);
     }
 
-    /** First fire time strictly after {@code after}; null when a one-shot is in the past. */
+    /** 严格晚于 {@code after} 的首次触发时间；一次性任务已过期时返回 null。 */
     public ZonedDateTime nextAfter(ZonedDateTime after, String tz) {
         ZoneId z = zone(tz) != null ? zone(tz) : after.getZone();
         switch (kind) {
@@ -154,7 +154,7 @@ public record Schedule(String kind, String expr, List<Set<Integer>> fields, bool
                 Set<Integer> dom = fields.get(2);
                 Set<Integer> month = fields.get(3);
                 Set<Integer> dow = fields.get(4);
-                for (int i = 0; i < 366 * 24 * 60; i++) { // bounded scan; the jumps make it fast
+                for (int i = 0; i < 366 * 24 * 60; i++) { // 有上限的扫描；跳跃式前进使其很快
                     if (!month.contains(local.getMonthValue())) {
                         local = local.withDayOfMonth(1).withHour(0).withMinute(0).plusMonths(1);
                         continue;

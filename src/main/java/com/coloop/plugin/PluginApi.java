@@ -16,7 +16,7 @@ import com.coloop.tool.core.ToolRegistry;
 
 import lombok.Getter;
 
-/** The object handed to {@link ColoopPlugin#setup}. */
+/** 传给 {@link ColoopPlugin#setup} 的对象。 */
 public class PluginApi {
     public static final int PROTOCOL = 1;
 
@@ -24,7 +24,7 @@ public class PluginApi {
     private final PluginInfo info;
     private final ToolRegistry registry;
     private final HookBus hooks;
-    /** this plugin's [plugins.config.&lt;name&gt;] table */
+    /** 本插件的 [plugins.config.&lt;name&gt;] 配置表 */
     @Getter
     private final Map<String, Object> config;
     private final Map<String, ChannelAdapter> channels;
@@ -47,8 +47,8 @@ public class PluginApi {
     }
 
     /**
-     * Unless the plugin is listed in {@code [plugins] trusted}, its tools run with capability {@code external}
-     * (approval needed in auto / ask modes, refused in read_only) whatever they declare.
+     * 除非插件列在 {@code [plugins] trusted} 中，否则无论其工具声明了什么，都以 capability {@code external} 运行
+     * （auto / ask 模式下需要审批，read_only 模式下拒绝）。
      */
     public void registerTool(Tool<?> tool) {
         String name = tool.name();
@@ -58,11 +58,11 @@ public class PluginApi {
             }
             registry.remove(name);
         }
-        registry.register(trusted ? tool : external(tool)); // third-party code: its tools go through approval
+        registry.register(trusted ? tool : external(tool)); // 第三方代码：其工具需经过审批
         info.getTools().add(name);
     }
 
-    /** The same tool with a fixed {@code external} spec (a tool may build a fresh spec on every call). */
+    /** 同一个工具，但 spec 固定为 {@code external}（工具可能每次调用都构建新的 spec）。 */
     static <A> Tool<A> external(Tool<A> tool) {
         ToolSpec spec = tool.spec().toBuilder().capability(Capability.EXTERNAL).build();
         return new Tool<>() {
@@ -78,7 +78,7 @@ public class PluginApi {
         };
     }
 
-    /** {@code factory(spec)}; models are then addressed as {@code <prefix>:<model>}. */
+    /** {@code factory(spec)}；之后通过 {@code <prefix>:<model>} 引用模型。 */
     public void registerProvider(String prefix, Function<String, Provider> factory) {
         ProviderFactory.PLUGIN_PROVIDERS.put(prefix, factory);
         info.getProviders().add(prefix);

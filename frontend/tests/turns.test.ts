@@ -27,7 +27,7 @@ describe('groupTurns', () => {
     expect(t2!.process).toEqual([])
     expect(t2!.answer?.text).toBe('不客气')
     expect(t3!.answer?.text).toBe('写到一半')
-    expect(t3!.alerts.map((a) => a.kind)).toEqual(['notice'])  // interruptions stay visible
+    expect(t3!.alerts.map((a) => a.kind)).toEqual(['notice'])  // 中断提示保持可见
   })
 
   it('has no answer while a tool call is the last thing', () => {

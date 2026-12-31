@@ -1,6 +1,6 @@
 package com.coloop.security;
 
-/** Verdict of the command analyzer: {@code safe} &lt; {@code danger} &lt; {@code hardline}. */
+/** 命令分析器的判定结果：{@code safe} &lt; {@code danger} &lt; {@code hardline}。 */
 public record RuleMatch(String verdict, String rule, String reason) {
     public static final String SAFE = "safe";
     public static final String DANGER = "danger";

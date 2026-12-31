@@ -84,7 +84,7 @@ class WecomChannelTest {
         TestConn.until(() -> fake.subscriptions.get() >= 1, 5000);
     }
 
-    /** All streams that were opened were also finished — and the last frame has finish=true. */
+    /** 所有打开的流都已结束——且最后一帧 finish=true。 */
     void allStreamsFinished() {
         Set<Object> opened = new HashSet<>();
         Set<Object> finished = new HashSet<>();
@@ -99,7 +99,7 @@ class WecomChannelTest {
 
     @Test
     void splitBytesAndExtractText() {
-        String text = "中".repeat(9000); // 27000 bytes
+        String text = "中".repeat(9000); // 27000 字节
         List<String> parts = WecomChannel.splitBytes(text, WecomChannel.MAX_BYTES);
         assertThat(String.join("", parts)).isEqualTo(text);
         assertThat(parts).hasSize(2).allMatch(p -> p.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= WecomChannel.MAX_BYTES);
@@ -126,11 +126,11 @@ class WecomChannelTest {
         List<Map<String, Object>> replies = fake.sent();
         assertThat(replies).allMatch(r -> rid.equals(FakeWecom.reqId(r)));
         List<Map<String, Object>> streams = fake.streams();
-        assertThat(streams.stream().map(s -> s.get("id")).distinct()).hasSize(1); // the "thinking" bubble became the answer
+        assertThat(streams.stream().map(s -> s.get("id")).distinct()).hasSize(1); // “思考中”气泡变成了最终回答
         assertThat(streams.getFirst()).containsEntry("content", "思考中…").containsEntry("finish", false);
         assertThat(streams.stream().filter(s -> Boolean.TRUE.equals(s.get("finish")))).hasSize(1);
         assertThat(streams.getLast()).containsEntry("content", "一二三四五六七八九十").containsEntry("finish", true);
-        assertThat(streams.size()).isGreaterThanOrEqualTo(3); // at least one intermediate refresh
+        assertThat(streams.size()).isGreaterThanOrEqualTo(3); // 至少有一次中间刷新
     }
 
     @Test
@@ -163,7 +163,7 @@ class WecomChannelTest {
         ch = channel(List.of(), fake.url(), 2.5, "欢迎使用", "思考中…", true, 600, 30);
         ch.start(got::add);
         TestConn.until(() -> fake.subscriptions.get() >= 1, 5000);
-        // stranger → pairing code, nothing reaches the agent
+        // 陌生人 → 配对码，不会到达 agent
         fake.push(textMsg("bob", "hi"));
         TestConn.until(() -> !fake.sent().isEmpty(), 5000);
         String code = ch.pendingPairs().keySet().iterator().next();
@@ -172,7 +172,7 @@ class WecomChannelTest {
         assertThat(got).isEmpty();
         assertThat(ch.approvePairing(code)).isEqualTo("bob");
         assertThat(ch.allowed()).contains("bob");
-        // group @mention: peer is the chat id, the mention is stripped; a re-delivered msgid is dropped
+        // 群聊 @提及：peer 为群聊 id，@ 部分被去除；重复投递的 msgid 被丢弃
         Map<String, Object> body = textMsg("bob", "@Coloop 你好", "m1", "g1");
         fake.push(body);
         fake.push(body);
@@ -181,11 +181,11 @@ class WecomChannelTest {
         assertThat(got).hasSize(1);
         Inbound in = got.getFirst();
         assertThat(List.of(in.peerId(), in.senderId(), in.text(), in.peerType())).containsExactly("g1", "bob", "你好", "group");
-        // unsupported type → polite reply
+        // 不支持的类型 → 礼貌回复
         fake.push(Map.of("msgid", "m2", "chattype", "single", "from", Map.of("userid", "bob"), "msgtype", "file",
                 "file", Map.of("url", "u")));
         TestConn.until(() -> fake.contents().getLast().contains("只支持文字"), 5000);
-        // enter_chat → welcome via aibot_respond_welcome_msg with the event's req_id
+        // enter_chat → 使用事件的 req_id 通过 aibot_respond_welcome_msg 发送欢迎语
         String rid = fake.push(Map.of("msgid", "e1", "chattype", "single", "from", Map.of("userid", "bob"),
                 "msgtype", "event", "event", Map.of("eventtype", "enter_chat")), "aibot_event_callback");
         TestConn.until(() -> !fake.sent("aibot_respond_welcome_msg").isEmpty(), 5000);
@@ -200,16 +200,16 @@ class WecomChannelTest {
         ch = channel(List.of("*"), fake.url(), 2.5, "", "", true, 600, 30);
         ch.start(m -> { });
         TestConn.until(() -> fake.subscriptions.get() >= 1, 5000);
-        // cron delivery: aibot_send_msg markdown, split by bytes
+        // cron 投递：aibot_send_msg markdown，按字节拆分
         ch.send("u1", Outbound.fin("中".repeat(9000)));
         List<Map<String, Object>> pushes = fake.sent("aibot_send_msg");
         assertThat(pushes.stream().map(p -> String.valueOf(((Map<?, ?>) p.get("body")).get("chatid"))).toList()).containsExactly("u1", "u1");
         assertThat(pushes.stream().map(p -> String.valueOf(((Map<?, ?>) ((Map<?, ?>) p.get("body")).get("markdown")).get("content")))
                 .reduce("", String::concat)).isEqualTo("中".repeat(9000));
-        // no conversation in the last 24 h → proactive push only when done
+        // 最近 24 小时内无对话 → 仅在完成时主动推送
         assertThat(ch.send("u2", Outbound.text("partial"))).isNull();
         assertThat(fake.sent("aibot_send_msg")).hasSize(2);
-        // a stream older than the platform's 10 minutes: the final text goes out as a fresh message
+        // 流已超过平台的 10 分钟期限：最终文本作为一条新消息发出
         fake.push(textMsg("u3", "hi"));
         TestConn.until(() -> ch.liveReq("u3") != null, 5000);
         String sid = ch.send("u3", Outbound.text("第一版"));
@@ -233,13 +233,13 @@ class WecomChannelTest {
         ch.start(m -> { });
         TestConn.until(() -> fake.subscriptions.get() >= 1, 5000);
         TestConn.until(() -> fake.sent("ping").size() >= 2, 5000);
-        // server drops the connection → client reconnects and subscribes again
+        // 服务端断开连接 → 客户端重连并重新订阅
         fake.dropConnection();
         TestConn.until(() -> fake.subscriptions.get() >= 2, 5000);
         TestConn.until(ch::isConnected, 5000);
         assertThat(fake.connections.get()).isEqualTo(2);
         assertThat(ch.status()).isEqualTo("connected");
-        // another instance took over → disconnected_event, then close: no reconnect
+        // 另一实例接管 → disconnected_event，随后关闭：不重连
         fake.push(Map.of("msgid", "d1", "msgtype", "event", "event", Map.of("eventtype", "disconnected_event"),
                 "from", Map.of("userid", "")), "aibot_event_callback");
         TestConn.until(ch::isKicked, 5000);
@@ -273,7 +273,7 @@ class WecomChannelTest {
         assertThat(warnings).anyMatch(w -> w.contains("COLOOP_TEST_NO_SUCH_BOT"));
     }
 
-    /** Streams reasoning, then the answer, with small gaps so the reasoning spans measurable time. */
+    /** 先流式输出推理，再输出回答，中间留小间隔，使推理持续可测量的时长。 */
     static final class Thinking implements Provider {
         @Override
         public void stream(ChatRequest request, Consumer<LlmEvent> sink) {
@@ -300,7 +300,7 @@ class WecomChannelTest {
         List<String> contents = fake.contents();
         String fin = contents.getLast();
         List<String> mid = contents.subList(0, contents.size() - 1).stream().filter(c -> c.startsWith("<think>")).toList();
-        assertThat(mid).anyMatch(c -> c.contains("先看") && c.endsWith("思考中…</think>")); // reasoning scrolls in, status below
+        assertThat(mid).anyMatch(c -> c.contains("先看") && c.endsWith("思考中…</think>")); // 推理内容滚动显示，状态在下方
         assertThat(fin).startsWith("<think>先看一下文件").contains("</think>").endsWith("\n\n好");
         double secs = Double.parseDouble(fin.split("用时 ")[1].split(" 秒")[0]);
         assertThat(secs).isBetween(0.15, 2.0);

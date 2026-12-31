@@ -2,7 +2,7 @@ package com.coloop.security;
 
 import java.util.List;
 
-/** A risky tool call waiting for a human answer. */
+/** 等待人工答复的高风险工具调用。 */
 public record ApprovalRequest(String id, String runId, String sessionId, String callId, String tool, String rule,
                               String reason, String command, String summary, List<String> options) {
     public static final String ALLOW_ONCE = "allow_once";

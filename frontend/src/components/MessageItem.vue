@@ -11,7 +11,7 @@ const html = computed(() => (props.item.kind === 'assistant' ? renderMarkdown(pr
 <template>
   <div v-if="item.kind === 'user'" class="msg user"><div class="bubble">{{ item.text }}</div></div>
   <div v-else-if="item.kind === 'assistant'" class="msg assistant">
-    <!-- renderMarkdown escapes all input before adding whitelisted tags -->
+    <!-- renderMarkdown 会先转义全部输入，再加入白名单标签 -->
     <div class="md" :class="{ streaming: item.streaming }" v-html="html" />
   </div>
   <div v-else-if="item.kind === 'reasoning'" class="reasoning" :class="{ streaming: item.streaming }">

@@ -21,8 +21,8 @@ import com.coloop.gateway.service.GatewayService;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * {@code /ws} transport: the first frame must be {@code connect} with the gateway token; every later request runs on
- * its own virtual thread so a slow one ({@code agent.wait}) never blocks the socket. No business logic here.
+ * {@code /ws} 传输层：首帧必须是携带 gateway token 的 {@code connect}；之后每个请求都在独立的虚拟线程上执行，
+ * 慢请求（{@code agent.wait}）不会阻塞 socket。此处不含业务逻辑。
  */
 @Slf4j
 public class GatewaySocketHandler extends TextWebSocketHandler {
@@ -61,7 +61,7 @@ public class GatewaySocketHandler extends TextWebSocketHandler {
 
         @Override
         public void send(Map<String, Object> frame) throws Exception {
-            synchronized (this) { // frames from concurrent runs never interleave
+            synchronized (this) { // 并发 run 的帧绝不交错
                 if (session.isOpen()) {
                     session.sendMessage(new TextMessage(Json.write(frame)));
                 }
@@ -141,7 +141,7 @@ public class GatewaySocketHandler extends TextWebSocketHandler {
         try {
             conn.send(frame);
         } catch (Exception ignored) {
-            // socket closed under us
+            // socket 已被对端关闭
         }
     }
 

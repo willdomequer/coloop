@@ -4,7 +4,7 @@ import com.coloop.common.AuthException;
 import com.coloop.common.ContextOverflowException;
 import com.coloop.common.RetryableException;
 
-/** Maps HTTP status + body to the error taxonomy. */
+/** 将 HTTP 状态码 + 响应体映射为错误分类。 */
 final class HttpErrors {
     private HttpErrors() {
     }

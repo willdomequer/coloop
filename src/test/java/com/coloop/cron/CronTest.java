@@ -46,7 +46,7 @@ import com.coloop.tool.core.ToolRegistry;
 import com.coloop.tool.core.ToolServices;
 
 class CronTest extends TestContext {
-    static final ZonedDateTime T0 = ZonedDateTime.of(2026, 12, 28, 8, 59, 30, 0, ZoneOffset.UTC); // a Monday
+    static final ZonedDateTime T0 = ZonedDateTime.of(2026, 12, 28, 8, 59, 30, 0, ZoneOffset.UTC); // 周一
 
     @Autowired
     CronService cron;
@@ -100,7 +100,7 @@ class CronTest extends TestContext {
         assertThat(Schedule.parse("*/5 * * * *").describe()).isEqualTo("cron */5 * * * *");
     }
 
-    // ---------------------------------------------------------------- store + scheduler
+    // ---------------------------------------------------------------- 存储 + 调度器
     CronJob add(String schedule, String prompt, Map<String, Object> delivery) {
         return cron.add(schedule, prompt, null, null, null, null, List.of(), delivery, "test", null);
     }
@@ -117,7 +117,7 @@ class CronTest extends TestContext {
     }
 
     static void await(CronScheduler s, List<String> ids) throws Exception {
-        // the futures are registered synchronously by tick(); wait for each started job to finish
+        // future 由 tick() 同步注册；等待每个已启动的任务完成
         long deadline = System.currentTimeMillis() + 5000;
         while (ids.stream().anyMatch(s.runningIds()::contains) && System.currentTimeMillis() < deadline) {
             Thread.sleep(10);
@@ -199,7 +199,7 @@ class CronTest extends TestContext {
         CronScheduler s = scheduler(loop(slow), null, new ArrayList<>());
         ZonedDateTime t = ZonedDateTime.parse(job.getNextRunAt()).plusSeconds(1);
         assertThat(s.tick(t)).containsExactly(job.getId());
-        assertThat(s.tick(t.plusMinutes(2))).isEmpty(); // due again, but still running → skipped
+        assertThat(s.tick(t.plusMinutes(2))).isEmpty(); // 再次到期，但仍在运行 → 跳过
         gate.countDown();
         await(s, List.of(job.getId()));
     }
@@ -210,7 +210,7 @@ class CronTest extends TestContext {
         CronJob job = add("@once " + at.toOffsetDateTime(), "one shot", Map.of("channel", "x", "peer_id", "y"));
         CronScheduler s = scheduler(loop(FakeProvider.of()), (j, text) -> {
             throw new IllegalStateException("no route");
-        }, new ArrayList<>()); // provider script is empty → run fails
+        }, new ArrayList<>()); // provider 脚本为空 → 运行失败
         await(s, s.tick(at.plusSeconds(1)));
         CronJob j = cron.get(job.getId());
         assertThat(j.isEnabled()).isFalse();
@@ -229,7 +229,7 @@ class CronTest extends TestContext {
         assertThat(cron.get(job.getId()).getNextRunAt()).isEqualTo(job.getNextRunAt());
     }
 
-    // ---------------------------------------------------------------- tools
+    // ---------------------------------------------------------------- 工具
     @SuppressWarnings("unchecked")
     static String call(String name, ToolContext ctx, Object args) throws Exception {
         Tool<?> t = CronTools.all().stream().filter(x -> x.name().equals(name)).findFirst().orElseThrow();

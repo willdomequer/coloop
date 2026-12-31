@@ -7,7 +7,7 @@ import java.util.Map;
 
 import com.coloop.common.Json;
 
-/** Rough token estimation, model windows, and oldest-first trimming. */
+/** 粗略的 token 估算、模型上下文窗口，以及从最旧消息开始的裁剪。 */
 public final class Tokens {
     public static final int DEFAULT_WINDOW = 32_000;
     private static final Map<String, Integer> WINDOWS = new LinkedHashMap<>();
@@ -35,7 +35,7 @@ public final class Tokens {
                 || (cp >= 0xFF00 && cp <= 0xFFEF);
     }
 
-    /** ~1 token per CJK char, ~3.5 chars per token otherwise; calibrated against real usage by the loop. */
+    /** CJK 字符约 1 字符 1 token，其他约 3.5 字符 1 token；由 loop 根据实际用量校准。 */
     public static int estimate(String text) {
         if (text == null || text.isEmpty()) {
             return 0;
@@ -77,7 +77,7 @@ public final class Tokens {
         return DEFAULT_WINDOW;
     }
 
-    /** Drop the oldest non-system messages until the estimate fits; never leaves an orphan tool result first. */
+    /** 丢弃最旧的非 system 消息直到估算值放得下；绝不让孤立的工具结果留在最前面。 */
     public static List<Map<String, Object>> fit(List<Map<String, Object>> messages, int window, int reserve) {
         int budget = Math.max(256, window - reserve);
         if (estimateMessages(messages) <= budget) {

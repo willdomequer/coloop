@@ -5,7 +5,7 @@ import java.util.List;
 import lombok.Builder;
 import lombok.Value;
 
-/** Parameters of the transcript search mapper: FTS MATCH expression + LIKE patterns for short terms. */
+/** 会话记录搜索 mapper 的参数：FTS MATCH 表达式 + 短词使用的 LIKE 模式。 */
 @Value
 @Builder
 public class SearchQuery {

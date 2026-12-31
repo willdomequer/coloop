@@ -8,10 +8,11 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import lombok.extern.slf4j.Slf4j;
 
-/** Plugins observe or intervene at fixed points. A failing hook never breaks a run. */
+/** 插件在固定节点观察或干预。hook 失败绝不会中断 run。 */
 @Slf4j
 public class HookBus {
     /**
+     * 可用的 hook 及其参数 → 返回值：
      * before_model_resolve(ctx) → {model}; before_prompt_build(ctx) → {prepend|append};
      * before_tool_call(tool, args, ctx) → {block, reason} | {args}; after_tool_call(tool, args, result, ok, ctx) →
      * {result}; message_received / message_sending(text, ctx) → {text} | {cancel}; agent_end(summary, ctx);
@@ -21,7 +22,7 @@ public class HookBus {
             "after_tool_call", "message_received", "message_sending", "agent_end", "session_start", "session_end",
             "gateway_start", "gateway_stop");
 
-    /** A hook handler; return null for "no intervention", otherwise a result map. */
+    /** hook 处理器；返回 null 表示“不干预”，否则返回结果 map。 */
     @FunctionalInterface
     public interface Handler {
         Map<String, Object> call(Object... args) throws Exception;
@@ -56,7 +57,7 @@ public class HookBus {
         return List.copyOf(errors);
     }
 
-    /** Run every handler; non-null results are returned with their owner. Exceptions are logged, not thrown. */
+    /** 执行所有处理器；非 null 结果连同其所属插件一起返回。异常只记录日志，不抛出。 */
     public List<Result> call(String name, Object... args) {
         List<Result> out = new ArrayList<>();
         for (Entry e : hooks.getOrDefault(name, List.of())) {

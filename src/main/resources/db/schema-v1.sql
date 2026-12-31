@@ -1,4 +1,4 @@
--- v1: sessions, transcripts, runs, checkpoints, audit ledger (same tables as the Python edition)
+-- v1：会话、对话记录、运行、检查点、审计台账（与 Python 版表结构相同）
 CREATE TABLE IF NOT EXISTS sessions(
   id TEXT PRIMARY KEY,
   agent_id TEXT NOT NULL DEFAULT 'main',
@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS compactions(
   created_at TEXT NOT NULL
 );
 
--- action ledger: who/when/what tool/verdict; never prompt or tool content
+-- 操作台账：记录谁/何时/哪个工具/裁决结果；绝不记录 prompt 或工具内容
 CREATE TABLE IF NOT EXISTS runs_audit(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ts TEXT NOT NULL,

@@ -13,7 +13,7 @@ import com.coloop.tool.core.ToolSpec;
 
 import lombok.Data;
 
-/** delegate_task: parallel isolated sub-agents; returns each one's final result. */
+/** delegate_task：并行运行相互隔离的子 agent；返回每个子 agent 的最终结果。 */
 public final class DelegateTaskTool implements Tool<DelegateTaskTool.Args> {
     @Data
     public static class Args {

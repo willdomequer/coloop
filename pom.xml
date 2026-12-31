@@ -26,7 +26,7 @@
     </properties>
 
     <dependencies>
-        <!-- web: gateway WebSocket + HTTP endpoints + static console -->
+        <!-- Web：网关 WebSocket + HTTP 接口 + 静态控制台 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc</artifactId>
@@ -36,7 +36,7 @@
             <artifactId>spring-boot-starter-websocket</artifactId>
         </dependency>
 
-        <!-- persistence: SQLite + MyBatis (XML mappers) -->
+        <!-- 持久化：SQLite + MyBatis（XML mapper） -->
         <dependency>
             <groupId>org.mybatis.spring.boot</groupId>
             <artifactId>mybatis-spring-boot-starter</artifactId>
@@ -51,13 +51,13 @@
             <artifactId>sqlite-jdbc</artifactId>
         </dependency>
 
-        <!-- config file format -->
+        <!-- 配置文件格式 -->
         <dependency>
             <groupId>tools.jackson.dataformat</groupId>
             <artifactId>jackson-dataformat-toml</artifactId>
         </dependency>
 
-        <!-- terminal CLI -->
+        <!-- 终端命令行 -->
         <dependency>
             <groupId>info.picocli</groupId>
             <artifactId>picocli</artifactId>
@@ -105,6 +105,18 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <argLine>-Dfile.encoding=UTF-8 --enable-native-access=ALL-UNNAMED -XX:+EnableDynamicAgentLoading</argLine>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <configuration>
+                    <archive>
+                        <manifestEntries>
+                            <!-- JLine 通过 FFM 访问终端：可执行 jar 声明后无需 java 命令行参数 -->
+                            <Enable-Native-Access>ALL-UNNAMED</Enable-Native-Access>
+                        </manifestEntries>
+                    </archive>
                 </configuration>
             </plugin>
             <plugin>

@@ -5,11 +5,11 @@ import java.util.List;
 
 import lombok.Data;
 
-/** What a plugin is and what it registered. */
+/** 插件的基本信息及其注册的内容。 */
 @Data
 public class PluginInfo {
     private String name;
-    /** classpath | personal | workspace */
+    /** 来源：classpath | personal | workspace */
     private String source;
     private String path = "";
     private String version = "";

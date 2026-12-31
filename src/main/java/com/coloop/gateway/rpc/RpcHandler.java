@@ -4,9 +4,9 @@ import java.util.Map;
 
 import com.coloop.gateway.service.GatewayService;
 
-/** A group of protocol methods. Handlers hold the logic; the WebSocket layer only routes frames to them. */
+/** 一组协议方法。处理器承载逻辑；WebSocket 层只负责把帧路由给它们。 */
 public interface RpcHandler {
-    /** method names served by this handler */
+    /** 该处理器负责的方法名 */
     java.util.Set<String> methods();
 
     Object handle(String method, Map<String, Object> params, GatewayService.ClientInfo client) throws Exception;

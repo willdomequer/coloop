@@ -11,10 +11,10 @@ import com.coloop.llm.model.LlmEvent;
 
 import tools.jackson.databind.JsonNode;
 
-/** Incremental parser for OpenAI chat-completions SSE lines; accumulates streamed tool calls. */
+/** OpenAI chat-completions SSE 行的增量解析器；累积流式返回的工具调用。 */
 final class SseParser {
     private final Consumer<LlmEvent> sink;
-    private final Map<Integer, String[]> tools = new TreeMap<>(); // index -> {id, name, arguments}
+    private final Map<Integer, String[]> tools = new TreeMap<>(); // 索引 -> {id, name, arguments}
     private String finish;
 
     SseParser(Consumer<LlmEvent> sink) {

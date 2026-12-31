@@ -24,8 +24,8 @@
     </select>
 
     <!--
-      Full-text search over raw transcripts (compacted-away turns included). Terms are ANDed: terms of 3+
-      characters use the FTS5 trigram index (match), shorter ones (two-character Chinese words) a LIKE scan.
+      对原始对话记录做全文检索（包括已被压缩掉的轮次）。各检索词按 AND 组合：3 个及以上字符的词
+      走 FTS5 trigram 索引（match），更短的词（两字中文词）走 LIKE 扫描。
     -->
     <select id="search" parameterType="com.coloop.session.model.SearchQuery"
             resultType="com.coloop.session.model.MessageEntity">
@@ -49,7 +49,7 @@
         SELECT COUNT(*) FROM sqlite_master WHERE name = 'messages_fts'
     </select>
 
-    <!-- trigram tokenizes CJK; the tokenizer name is validated by the caller (fixed allow-list) -->
+    <!-- trigram 可对 CJK 分词；tokenizer 名称由调用方校验（固定白名单） -->
     <update id="createFts">
         CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(text, tokenize='${tokenizer}')
     </update>

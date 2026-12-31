@@ -27,16 +27,16 @@ import com.coloop.tool.core.AbortSignal;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Ticks every {@code tickS}; runs due jobs in dedicated {@code kind=cron} sessions. Missed fires collapse into a
- * single catch-up run; a job never overlaps itself; results are kept in {@code cron_runs} and optionally delivered.
+ * 每隔 {@code tickS} 检查一次；在专用的 {@code kind=cron} 会话中运行到期任务。错过的触发合并为
+ * 一次补跑；同一任务不会重叠执行；结果保存在 {@code cron_runs} 中，并可选择投递。
  */
 @Slf4j
 public class CronScheduler {
     private final AgentLoop loop;
     private final CronService store;
-    /** (job, text) → short delivery note */
+    /** (job, text) → 简短的投递说明 */
     private final BiFunction<CronJob, String, String> deliver;
-    /** (phase, payload) */
+    /** 观察者回调：(phase, payload) */
     private final BiConsumer<String, Map<String, Object>> observer;
     private final double tickS;
     private final double runTimeoutS;
@@ -63,7 +63,7 @@ public class CronScheduler {
         return running.keySet();
     }
 
-    /** How many scheduled fires were skipped before {@code now} (beyond the one being run). */
+    /** 在 {@code now} 之前跳过了多少次计划触发（不含正在运行的这一次）。 */
     public static int countMissed(CronJob job, ZonedDateTime now) {
         if (job.getNextRunAt() == null) {
             return 0;
@@ -116,13 +116,13 @@ public class CronScheduler {
         }
     }
 
-    /** Start every due job that isn't already running; returns the started job ids. */
+    /** 启动所有尚未在运行的到期任务；返回已启动的任务 id。 */
     public List<String> tick(ZonedDateTime now) {
         ZonedDateTime t = now != null ? now : ZonedDateTime.now(ZoneOffset.UTC);
         List<String> started = new ArrayList<>();
         for (CronJob job : store.due(t)) {
             if (running.containsKey(job.getId())) {
-                continue; // no re-entry
+                continue; // 不可重入
             }
             int missed = countMissed(job, t);
             CompletableFuture<Map<String, Object>> f = new CompletableFuture<>();

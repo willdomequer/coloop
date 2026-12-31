@@ -22,8 +22,8 @@ interface WsLike {
 export type WsFactory = (url: string) => WsLike
 
 /**
- * Gateway client: connect handshake, req/res pairing by id, event fan-out, auto-reconnect.
- * Events are not replayed by the server; listeners re-fetch state on 'open' (see stores/connection).
+ * Gateway 客户端：connect 握手、按 id 配对 req/res、事件分发、自动重连。
+ * 服务端不重放事件；监听方在 'open' 时重新拉取状态（见 stores/connection）。
  */
 export class GatewayClient {
   hello: Hello | null = null
@@ -89,7 +89,7 @@ export class GatewayClient {
         }))
       }
       ws.onmessage = (msg) => this.handle(String(msg.data))
-      ws.onerror = () => { /* onclose follows */ }
+      ws.onerror = () => { /* 随后会触发 onclose */ }
       ws.onclose = (ev) => {
         this.failPending(new RpcError('closed', 'connection closed'))
         if (!handshaken) reject(new RpcError(ev.code === 4401 ? 'unauthorized' : 'closed', 'connection closed'))
@@ -146,7 +146,7 @@ export class GatewayClient {
   }
 }
 
-/** Token comes from the URL fragment (#token=…, never sent to servers/logs) and is kept in sessionStorage. */
+/** token 来自 URL 片段（#token=…，不会发送到服务器或写入日志），并保存在 sessionStorage 中。 */
 export function takeToken(loc: Location = window.location, storage: Storage = window.sessionStorage): string | null {
   const m = /(?:^#|&)token=([^&]+)/.exec(loc.hash)
   if (m?.[1]) {

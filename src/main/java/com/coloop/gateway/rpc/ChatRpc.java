@@ -8,7 +8,7 @@ import com.coloop.gateway.service.GatewayService;
 
 import lombok.RequiredArgsConstructor;
 
-/** health, status, chat.*, sessions.*, agent.wait, approval.*, clarify.respond, config.*, models.list. */
+/** 对话类 RPC：health, status, chat.*, sessions.*, agent.wait, approval.*, clarify.respond, config.*, models.list. */
 @RequiredArgsConstructor
 public class ChatRpc implements RpcHandler {
     private final GatewayService gw;

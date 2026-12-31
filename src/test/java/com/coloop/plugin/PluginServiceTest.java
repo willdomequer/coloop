@@ -48,7 +48,7 @@ class PluginServiceTest {
                 }
             });""";
 
-    /** Compile a plugin class into {@code dir/<name>.jar}; {@code services=false} leaves out the service file. */
+    /** 将插件类编译为 {@code dir/<name>.jar}；{@code services=false} 时不包含 service 文件。 */
     Path plugin(Path dir, String name, String extra, String setup, boolean services) throws Exception {
         String pkg = "testplugin" + (++seq);
         String src = """
@@ -228,7 +228,7 @@ class PluginServiceTest {
         assertThat(done.get("c2").resultPreview()).endsWith("hello [checked]");
         assertThat(String.valueOf(p.getCalls().getFirst().getMessages().getFirst().get("content")))
                 .endsWith("ALWAYS ANSWER IN HAIKU");
-        assertThat(l.pm().getHooks().errors()).anyMatch(e -> e.contains("hook bug")); // logged, run unaffected
+        assertThat(l.pm().getHooks().errors()).anyMatch(e -> e.contains("hook bug")); // 记录错误，运行不受影响
         assertThat(Files.readString(ends)).isEqualTo("run_finished");
     }
 

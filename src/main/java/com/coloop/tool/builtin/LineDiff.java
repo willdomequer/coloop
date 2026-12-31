@@ -2,7 +2,7 @@ package com.coloop.tool.builtin;
 
 import java.util.List;
 
-/** (lines added, lines removed) between two texts, LCS-based like {@code git diff --numstat}. */
+/** 计算两段文本间的（新增行数，删除行数），基于 LCS，类似 {@code git diff --numstat}。 */
 final class LineDiff {
     private LineDiff() {
     }
@@ -10,7 +10,7 @@ final class LineDiff {
     static long[] count(String oldText, String newText) {
         List<String> a = oldText.isEmpty() ? List.of() : List.of(oldText.split("\n", -1));
         List<String> b = newText.isEmpty() ? List.of() : List.of(newText.split("\n", -1));
-        if ((long) a.size() * b.size() > 4_000_000L) { // too big for LCS: approximate
+        if ((long) a.size() * b.size() > 4_000_000L) { // 规模过大不适合 LCS：近似计算
             return new long[]{b.size(), a.size()};
         }
         int[][] dp = new int[a.size() + 1][b.size() + 1];

@@ -6,8 +6,8 @@ import lombok.Builder;
 import lombok.Value;
 
 /**
- * A message to an external chat. {@code kind}: text | edit | typing | final. {@code done}: last update of this
- * message. {@code reasoning}: the model's thinking (shown by adapters that support it).
+ * 发往外部聊天的消息。{@code kind}：text | edit | typing | final。{@code done}：该消息的最后一次更新。
+ * {@code reasoning}：模型的思考过程（由支持的 adapter 展示）。
  */
 @Value
 @Builder(toBuilder = true)
@@ -15,9 +15,9 @@ public class Outbound {
     String text;
     @Builder.Default
     String kind = "text";
-    /** for edits */
+    /** 用于编辑 */
     String messageId;
-    /** (label, callback data) */
+    /** (label, 回调数据) */
     @Builder.Default
     List<String[]> buttons = List.of();
     boolean done;

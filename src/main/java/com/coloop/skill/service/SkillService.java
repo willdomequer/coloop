@@ -21,9 +21,9 @@ import com.coloop.skill.model.SkillException;
 import lombok.Getter;
 
 /**
- * Skills from several sources; a name found earlier shadows later ones:
+ * 来自多个来源的技能；先找到的同名技能会遮蔽后面的：
  * workspace (&lt;ws&gt;/.coloop/skills, &lt;ws&gt;/skills) → personal (home/skills) → learned (home/skills/learned) →
- * builtin (classpath) → plugin directories. Only the index goes into the prompt (progressive disclosure).
+ * builtin (classpath) → 插件目录。只有索引会进入提示词（渐进式披露）。
  */
 public class SkillService {
     public static final Pattern NAME = Pattern.compile("^[a-z0-9][a-z0-9_-]{0,63}$");

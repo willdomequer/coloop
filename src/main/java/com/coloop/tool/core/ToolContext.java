@@ -5,7 +5,7 @@ import java.nio.file.Path;
 import lombok.Builder;
 import lombok.Getter;
 
-/** Per-batch context handed to tools: identity, workspace, frozen permission mode, abort, and services. */
+/** 每批次传给工具的上下文：身份、工作区、冻结的权限模式、中止信号和服务。 */
 @Getter
 @Builder(toBuilder = true)
 public class ToolContext {

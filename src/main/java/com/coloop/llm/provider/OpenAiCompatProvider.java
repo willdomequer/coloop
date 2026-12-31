@@ -26,8 +26,8 @@ import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * OpenAI-compatible {@code /chat/completions} provider (OpenAI, OpenRouter, DeepSeek, vLLM, Ollama /v1, 混元 …).
- * Streams SSE with the JDK HttpClient; for gateways whose TLS stack the JDK rejects, falls back to {@code curl}.
+ * OpenAI 兼容的 {@code /chat/completions} provider（OpenAI、OpenRouter、DeepSeek、vLLM、Ollama /v1、混元 …）。
+ * 使用 JDK HttpClient 流式读取 SSE；对于 TLS 栈被 JDK 拒绝的网关，回退到 {@code curl}。
  */
 @Slf4j
 public class OpenAiCompatProvider implements Provider {
@@ -52,7 +52,7 @@ public class OpenAiCompatProvider implements Provider {
                 .version(HttpClient.Version.HTTP_1_1).build();
     }
 
-    /** Accepts a base URL ({@code …/v1}) or a full {@code …/chat/completions} URL. */
+    /** 接受 base URL（{@code …/v1}）或完整的 {@code …/chat/completions} URL。 */
     static String endpoint(String base) {
         return base.endsWith("/chat/completions") ? base : base + "/chat/completions";
     }

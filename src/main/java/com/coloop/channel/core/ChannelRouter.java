@@ -14,14 +14,14 @@ import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Bridges channel adapters to the gateway. Each external conversation (channel, peer) maps to one gateway session
- * {@code ch-<channel>-<peer>}. The router attaches as an in-process client and turns gateway events into channel
- * messages:
+ * 将 channel adapter 桥接到 gateway。每个外部会话 (channel, peer) 对应一个 gateway 会话
+ * {@code ch-<channel>-<peer>}。router 以进程内客户端身份接入，把 gateway 事件转换为 channel
+ * 消息：
  * <ul>
- *   <li>assistant deltas → one reply message, edited at most every {@code editIntervalS} (adapters with edit
- *       support) or sent once at the end; the model's reasoning goes along for adapters that show it</li>
- *   <li>approval requests → buttons (telegram) or a text prompt answered in words ({@link #isApproval})</li>
- *   <li>{@link #deliver} for cron results</li>
+ *   <li>assistant delta → 一条回复消息，最多每 {@code editIntervalS} 编辑一次（支持编辑的 adapter），
+ *       否则在结束时一次性发送；对能展示推理的 adapter 会附带模型的推理过程</li>
+ *   <li>审批请求 → 按钮（telegram）或用文字作答的文本提示（{@link #isApproval}）</li>
+ *   <li>{@link #deliver} 用于投递 cron 结果</li>
  * </ul>
  */
 @Slf4j
@@ -37,11 +37,11 @@ public class ChannelRouter implements Connection {
     private final Map<String, ChannelAdapter> adapters;
     private final double editIntervalS;
     private final HookBus hooks;
-    /** session key → (channel, peer) */
+    /** 会话 key → (channel, peer) */
     private final Map<String, String[]> peers = new ConcurrentHashMap<>();
-    /** run id → reply being streamed */
+    /** run id → 正在流式输出的回复 */
     private final Map<String, Reply> replies = new ConcurrentHashMap<>();
-    /** session key → approval id awaiting a text answer */
+    /** 会话 key → 等待文字答复的审批 id */
     private final Map<String, String> pendingText = new ConcurrentHashMap<>();
     private GatewayService.ClientInfo client;
 
@@ -51,7 +51,7 @@ public class ChannelRouter implements Connection {
         final StringBuilder text = new StringBuilder();
         String messageId;
         long lastEdit;
-        /** thinking of the current round (the last round's is kept for the final answer) */
+        /** 当前轮次的思考内容（最后一轮的会保留给最终答案） */
         final StringBuilder reasoning = new StringBuilder();
         Long roundStart;
         Long roundEnd;
@@ -76,9 +76,9 @@ public class ChannelRouter implements Connection {
     }
 
     /**
-     * Whether a free-text answer to an approval prompt means "allow". Punctuation and brackets are ignored
-     * ("「允许」执行" → allow); any negation denies; the rest must be affirmative words only, so anything unclear
-     * is a denial.
+     * 判断对审批提示的自由文本答复是否表示 "allow"。忽略标点和括号
+     * （"「允许」执行" → allow）；任何否定词都视为拒绝；其余部分必须全是肯定词，因此任何不明确的答复
+     * 都视为拒绝。
      */
     public static boolean isApproval(String text) {
         String t = NON_WORD.matcher(text.toLowerCase()).replaceAll("");
@@ -90,7 +90,7 @@ public class ChannelRouter implements Connection {
         return "channels";
     }
 
-    // ---------------------------------------------------------------- lifecycle
+    // ---------------------------------------------------------------- 生命周期
     public void start() {
         client = gw.attach(this, "channels", "");
         adapters.forEach((name, a) -> {
@@ -117,7 +117,7 @@ public class ChannelRouter implements Connection {
         gw.detach(this);
     }
 
-    // ---------------------------------------------------------------- inbound
+    // ---------------------------------------------------------------- 入站
     public void onInbound(Inbound msg) {
         String key = sessionKey(msg.channel(), msg.peerId());
         peers.put(key, new String[]{msg.channel(), msg.peerId()});
@@ -134,14 +134,14 @@ public class ChannelRouter implements Connection {
             }
         }
         String aid = pendingText.remove(key);
-        if (aid != null && gw.isPending(aid)) { // a text answer to a still-open approval prompt
+        if (aid != null && gw.isPending(aid)) { // 对仍未关闭的审批提示的文字答复
             boolean allow = isApproval(text);
             String note = allow ? "已允许，继续执行。" : "已拒绝（收到的回复：" + truncate(text.strip(), 30) + "）";
             send(msg.channel(), msg.peerId(), Outbound.builder().text(note).done(true).build());
             try {
                 gw.respond("approval", aid, allow ? "allow_once" : "deny");
             } catch (RuntimeException ignored) {
-                // answered elsewhere in the meantime
+                // 期间已在别处答复
             }
             return;
         }
@@ -155,7 +155,7 @@ public class ChannelRouter implements Connection {
             try {
                 gw.chatAbort(Map.of("sessionKey", key));
             } catch (RuntimeException ignored) {
-                // no such session yet
+                // 该会话尚不存在
             }
             return;
         }
@@ -165,7 +165,7 @@ public class ChannelRouter implements Connection {
         send(msg.channel(), msg.peerId(), Outbound.builder().text("").kind("typing").build());
     }
 
-    /** data: {@code ap:<approvalId>:<choice>} */
+    /** 数据格式：{@code ap:<approvalId>:<choice>} */
     String onButton(String peerId, String data) {
         String[] parts = data.split(":");
         if (parts.length == 3 && parts[0].equals("ap")) {
@@ -180,7 +180,7 @@ public class ChannelRouter implements Connection {
         return null;
     }
 
-    // ---------------------------------------------------------------- gateway events
+    // ---------------------------------------------------------------- gateway 事件
     @Override
     @SuppressWarnings("unchecked")
     public void send(Map<String, Object> frame) {
@@ -197,12 +197,12 @@ public class ChannelRouter implements Connection {
             approval(cp[0], cp[1], key, p);
         } else if ("approval".equals(ev) && "resolved".equals(p.get("phase"))
                 && String.valueOf(p.get("approvalId")).equals(pendingText.get(key))) {
-            pendingText.remove(key); // answered elsewhere (web console / CLI)
+            pendingText.remove(key); // 已在别处答复（web 控制台 / CLI）
         } else if ("clarify".equals(ev) && "request".equals(p.get("phase"))) {
-            try { // channels answer clarify with "no answer" for now
+            try { // 目前 channel 对 clarify 一律以 "no answer" 作答
                 gw.respond("clarify", String.valueOf(p.get("clarifyId")), null);
             } catch (RuntimeException ignored) {
-                // expired
+                // 已过期
             }
         }
     }
@@ -228,7 +228,7 @@ public class ChannelRouter implements Connection {
                     flush(rep, false);
                 }
             } else if ("tool".equals(stream) && "start".equals(phase)) {
-                rep.reasoning.setLength(0); // a tool round is over: the next round thinks afresh
+                rep.reasoning.setLength(0); // 一轮工具调用结束：下一轮重新开始思考
                 rep.roundStart = null;
                 rep.roundEnd = null;
             } else if ("lifecycle".equals(stream) && List.of("end", "error", "aborted").contains(phase)) {
@@ -316,7 +316,7 @@ public class ChannelRouter implements Connection {
         }
     }
 
-    // ---------------------------------------------------------------- cron delivery
+    // ---------------------------------------------------------------- cron 投递
     public String deliver(String channel, String peer, String text) throws Exception {
         ChannelAdapter adapter = adapters.get(channel);
         if (adapter == null) {

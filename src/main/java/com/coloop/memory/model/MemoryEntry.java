@@ -11,9 +11,9 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * One Markdown bullet; metadata lives in HTML comments on the same line, e.g.
- * {@code - 用户偏好黑色主题 <!-- origin: owner --> <!-- importance: 7 --> <!-- trigger: 主题 --> <!-- created: 2026-12-26 -->}.
- * Provenance: owner (the user said it), agent (inferred), untrusted (derived from web/tool content).
+ * 一条 Markdown 列表项；元数据以 HTML 注释形式放在同一行，例如
+ * {@code - 用户偏好黑色主题 <!-- origin: owner --> <!-- importance: 7 --> <!-- trigger: 主题 --> <!-- created: 2026-12-26 -->}。
+ * 来源：owner（用户亲口所说）、agent（推断得出）、untrusted（源自网页/工具内容）。
  */
 @Data
 @Builder
@@ -22,10 +22,10 @@ import lombok.NoArgsConstructor;
 public class MemoryEntry {
     public static final String UNTRUSTED_LABEL = "（来源：不可信内容）";
 
-    /** memory | user | daily */
+    /** 目标文件：memory | user | daily */
     private String target;
     private Path path;
-    /** 1-based line in the file */
+    /** 文件中的行号，从 1 开始 */
     private int line;
     private String content;
     @Builder.Default
@@ -48,7 +48,7 @@ public class MemoryEntry {
         return sb.toString();
     }
 
-    /** Entry text as shown to the model. */
+    /** 展示给模型的条目文本。 */
     public String display() {
         return content + ("untrusted".equals(origin) ? UNTRUSTED_LABEL : "");
     }

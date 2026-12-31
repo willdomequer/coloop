@@ -12,8 +12,8 @@ import com.coloop.llm.model.LlmEvent;
 import com.coloop.llm.model.LlmStream;
 
 /**
- * Checkpoint compaction: older turns are summarized by the model; the raw transcript is never touched. Cut points
- * always land on a user message so an assistant tool_calls message is never separated from its results.
+ * 检查点压缩：较早的轮次由模型生成摘要；原始对话记录从不改动。切分点总是落在 user 消息上，
+ * 因此 assistant 的 tool_calls 消息永远不会与其结果分离。
  */
 public class CompactionService {
     static final String SUMMARY_SYSTEM = """
@@ -38,7 +38,7 @@ public class CompactionService {
         this.protectLastN = protectLastN;
     }
 
-    /** Largest user-message index in (start, len - keep]; keep ≤ half of the uncovered messages. */
+    /** (start, len - keep] 区间内最大的 user 消息下标；keep ≤ 未覆盖消息数的一半。 */
     static Integer findCut(List<Map<String, Object>> history, int start, int protect) {
         int n = history.size();
         int uncovered = n - start;
@@ -85,7 +85,7 @@ public class CompactionService {
                 ? "…[earlier part truncated]\n" + text.substring(text.length() - MAX_TRANSCRIPT_CHARS) : text;
     }
 
-    /** Target summary size: about 1/8 of the window, between 200 and 2000 tokens. */
+    /** 目标摘要大小：约为窗口的 1/8，介于 200 到 2000 token 之间。 */
     static int summaryBudget(Integer window) {
         return window == null || window == 0 ? 2000 : Math.max(200, Math.min(2000, window / 8));
     }
@@ -110,7 +110,7 @@ public class CompactionService {
         if (guidance != null && !guidance.isBlank()) {
             parts.add("Extra instruction from the user for this summary: " + guidance);
         }
-        // no output cap: reasoning models spend part of it thinking; the length is controlled by the prompt
+        // 不设输出上限：推理模型会把一部分额度花在思考上；长度由 prompt 控制
         ChatRequest req = ChatRequest.builder().model(model).messages(List.of(
                 Map.of("role", "system", "content", SUMMARY_SYSTEM),
                 Map.of("role", "user", "content", String.join("\n\n", parts)))).build();
@@ -126,7 +126,7 @@ public class CompactionService {
         }
         int after = Tokens.estimateMessage(Map.of("content", summary))
                 + Tokens.estimateMessages(history.subList(cut, history.size()));
-        if (after >= before) { // a summary that does not shrink the context is useless
+        if (after >= before) { // 不能缩小上下文的摘要毫无用处
             return null;
         }
         return new Checkpoint(cut, summary, before, after);

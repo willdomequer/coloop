@@ -2,7 +2,7 @@ package com.coloop.agent.event;
 
 import java.util.Map;
 
-/** Events emitted by the agent loop and consumed by the CLI, gateway and channels. */
+/** 由 agent loop 发出、被 CLI、gateway 和各渠道消费的事件。 */
 public sealed interface RunEvent {
     String runId();
 
@@ -45,14 +45,14 @@ public sealed interface RunEvent {
         }
     }
 
-    /** A message sent while the run was active was injected at a safe point (gateway {@code steer} mode). */
+    /** 运行期间发来的消息已在安全点注入（gateway {@code steer} 模式）。 */
     record SteerApplied(String runId, String text) implements RunEvent {
         public String kind() {
             return "steer_applied";
         }
     }
 
-    /** An event of a delegated child run, re-emitted by the parent while its tool executes. */
+    /** 委派子运行产生的事件，在父运行的工具执行期间由父运行转发。 */
     record SubagentEvent(String runId, RunEvent event, Map<String, Object> meta) implements RunEvent {
         public String kind() {
             return "subagent_event";

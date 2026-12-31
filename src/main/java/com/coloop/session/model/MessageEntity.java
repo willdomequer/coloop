@@ -5,7 +5,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-/** Row of {@code messages}: the full OpenAI-format message is kept in {@code contentJson}. */
+/** {@code messages} 表的行：完整的 OpenAI 格式消息保存在 {@code contentJson} 中。 */
 @Data
 @Builder
 @NoArgsConstructor
@@ -22,6 +22,6 @@ public class MessageEntity {
     private String origin = "owner";
     private String runId;
     private String createdAt;
-    /** joined from sessions in search results */
+    /** 搜索结果中从 sessions 表关联得到 */
     private String title;
 }

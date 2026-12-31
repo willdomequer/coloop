@@ -6,7 +6,7 @@ import java.util.Map;
 import lombok.Builder;
 import lombok.Value;
 
-/** One model call. Messages use the OpenAI chat format (role/content/tool_calls/tool_call_id). */
+/** 一次模型调用。消息采用 OpenAI chat 格式（role/content/tool_calls/tool_call_id）。 */
 @Value
 @Builder(toBuilder = true)
 public class ChatRequest {

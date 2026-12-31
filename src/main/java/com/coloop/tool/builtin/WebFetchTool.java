@@ -19,7 +19,7 @@ import com.coloop.tool.core.ToolSpec;
 
 import lombok.Data;
 
-/** web_fetch: public URLs only (SSRF guard incl. redirects), HTML reduced to text. */
+/** web_fetch：仅限公网 URL（SSRF 防护，含重定向），HTML 转为纯文本。 */
 public final class WebFetchTool implements Tool<WebFetchTool.Args> {
     static final int MAX_TEXT = 12_000;
     private static final Pattern SKIP = Pattern.compile("(?is)<(script|style|noscript|svg)\\b.*?</\\1\\s*>");
@@ -48,7 +48,7 @@ public final class WebFetchTool implements Tool<WebFetchTool.Args> {
                 .description("Fetch a public URL and return its text content (HTML is stripped).").build();
     }
 
-    /** True if the URL targets localhost / private / link-local networks or a non-http scheme. */
+    /** 若 URL 指向 localhost / 私有 / 链路本地网络或使用非 http 协议，则返回 true。 */
     public static boolean isPrivateUrl(String url) {
         URI u;
         try {
@@ -71,7 +71,7 @@ public final class WebFetchTool implements Tool<WebFetchTool.Args> {
                 }
             }
         } catch (UnknownHostException e) {
-            return false; // unresolvable: let the request fail normally
+            return false; // 无法解析：让请求按正常流程失败
         }
         return false;
     }

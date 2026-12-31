@@ -8,11 +8,11 @@ import java.util.Map;
 import com.coloop.tool.core.Capability;
 import com.coloop.tool.core.ToolSpec;
 
-/** (tool capability, arguments, permission mode) → ALLOW / DENY / ASK. */
+/** （工具能力，参数，权限模式）→ ALLOW / DENY / ASK。 */
 public final class PermissionPolicy {
     public static final Map<String, String> MODES = new LinkedHashMap<>();
     public static final String DEFAULT_MODE = "auto";
-    /** strictness order used for sub-agents (a child is never looser than its parent) */
+    /** 子 agent 使用的严格程度排序（子级绝不比父级宽松） */
     public static final List<String> MODE_ORDER = List.of("read_only", "ask", "auto", "full");
 
     static {
@@ -45,7 +45,7 @@ public final class PermissionPolicy {
         return MODE_ORDER.get(Math.min(ia < 0 ? 1 : ia, ib < 0 ? 1 : ib));
     }
 
-    /** The shell command an exec-capability tool is about to run (for rules and display). */
+    /** 具备 exec 能力的工具即将执行的 shell 命令（用于规则匹配和展示）。 */
     public static String commandOf(ToolSpec spec, Map<String, Object> args) {
         if (spec.getCapability() != Capability.EXEC) {
             return null;

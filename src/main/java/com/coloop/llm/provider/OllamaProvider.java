@@ -16,7 +16,7 @@ import com.coloop.common.RetryableException;
 
 import tools.jackson.databind.JsonNode;
 
-/** Ollama: chat through its OpenAI-compatible /v1 endpoint, model discovery through /api/tags. */
+/** Ollama：通过其 OpenAI 兼容的 /v1 端点聊天，通过 /api/tags 发现模型。 */
 public class OllamaProvider extends OpenAiCompatProvider {
     public OllamaProvider(String baseUrl) {
         super(null, baseUrl.replaceAll("/+$", "").endsWith("/v1") ? baseUrl : baseUrl.replaceAll("/+$", "") + "/v1",

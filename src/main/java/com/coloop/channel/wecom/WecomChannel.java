@@ -32,20 +32,20 @@ import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * 企业微信智能机器人, long-connection mode: Coloop dials {@code wss://openws.work.weixin.qq.com}, so no public address
- * and no message encryption are needed. {@code aibot_subscribe} (bot_id + secret), {@code ping} every 30 s,
- * {@code aibot_msg_callback} / {@code aibot_event_callback} in, {@code aibot_respond_msg} (stream: full content +
- * finish) and {@code aibot_send_msg} (proactive markdown) out; every request is acknowledged by a frame with the same
- * req_id. The model's reasoning streams inside a {@code <think>} block that the client folds, with the elapsed time.
+ * 企业微信智能机器人，长连接模式：由 Coloop 主动连接 {@code wss://openws.work.weixin.qq.com}，因此无需公网地址，
+ * 也无需消息加解密。{@code aibot_subscribe}（bot_id + secret），每 30 秒一次 {@code ping}；
+ * 入站为 {@code aibot_msg_callback} / {@code aibot_event_callback}，出站为 {@code aibot_respond_msg}（stream：完整内容 +
+ * finish）和 {@code aibot_send_msg}（主动推送 markdown）；每个请求都会收到一个 req_id 相同的确认帧。
+ * 模型的推理过程在 {@code <think>} 块中流式输出，客户端会将其折叠并显示耗时。
  */
 @Slf4j
 public class WecomChannel implements ChannelAdapter, Pairing {
     public static final String DEFAULT_URL = "wss://openws.work.weixin.qq.com";
-    /** platform limit: 20480 bytes per message */
+    /** 平台限制：每条消息 20480 字节 */
     static final int MAX_BYTES = 20_000;
-    /** a stream must be finished within 10 minutes of its first push */
+    /** stream 必须在首次推送后 10 分钟内结束 */
     static double streamTtlS = 9.5 * 60;
-    /** a callback's req_id can be replied to for 24 hours */
+    /** 回调的 req_id 在 24 小时内可用于回复 */
     static final double REPLY_TTL_S = 24 * 3600 - 60;
     private static final Pattern MENTION = Pattern.compile("^\\s*@\\S+\\s*");
 
@@ -100,10 +100,10 @@ public class WecomChannel implements ChannelAdapter, Pairing {
 
     @Getter
     private volatile boolean connected;
-    /** another connection subscribed with the same bot: don't fight it */
+    /** 另一个连接已用同一机器人订阅：不与之争抢 */
     @Getter
     private volatile boolean kicked;
-    /** bad credentials: retrying would only trip the subscribe rate limit */
+    /** 凭据错误：重试只会触发订阅频率限制 */
     @Getter
     private volatile String authError = "";
     private volatile Consumer<Inbound> inbound;
@@ -114,11 +114,11 @@ public class WecomChannel implements ChannelAdapter, Pairing {
     private final LinkedBlockingQueue<Map<String, Object>> frames = new LinkedBlockingQueue<>();
     private final Map<String, CompletableFuture<Map<String, Object>>> acks = new ConcurrentHashMap<>();
     private final Map<String, ReentrantLock> locks = new ConcurrentHashMap<>();
-    /** peer → (latest callback req_id, nanoTime) */
+    /** peer →（最近一次回调的 req_id, nanoTime） */
     private final Map<String, Object[]> ctx = new ConcurrentHashMap<>();
-    /** unfinished streams by id */
+    /** 按 id 索引的未结束 stream */
     private final Map<String, Stream> streams = new ConcurrentHashMap<>();
-    /** peer → "thinking…" stream waiting for the reply */
+    /** peer → 等待回复的 "thinking…" stream */
     private final Map<String, String> placeholders = new ConcurrentHashMap<>();
     private final Set<String> seen = java.util.Collections.newSetFromMap(new java.util.LinkedHashMap<>() {
         @Override
@@ -186,14 +186,14 @@ public class WecomChannel implements ChannelAdapter, Pairing {
         return prefix + "_" + System.currentTimeMillis() + "_" + Texts.shortId(8);
     }
 
-    /** Split into chunks of at most {@code limit} UTF-8 bytes, on character boundaries. */
+    /** 按字符边界拆分为每块最多 {@code limit} 个 UTF-8 字节。 */
     public static List<String> splitBytes(String text, int limit) {
         List<String> out = new ArrayList<>();
         byte[] data = text.getBytes(StandardCharsets.UTF_8);
         int start = 0;
         while (data.length - start > limit) {
             int cut = start + limit;
-            while (cut > start && (data[cut] & 0xC0) == 0x80) { // don't split a multi-byte character
+            while (cut > start && (data[cut] & 0xC0) == 0x80) { // 不拆开多字节字符
                 cut--;
             }
             out.add(new String(data, start, cut - start, StandardCharsets.UTF_8));
@@ -203,7 +203,7 @@ public class WecomChannel implements ChannelAdapter, Pairing {
         return out;
     }
 
-    /** User-visible text of a message callback; null for types the agent can't read (image/file/video). */
+    /** 消息回调中用户可见的文本；agent 无法读取的类型（image/file/video）返回 null。 */
     @SuppressWarnings("unchecked")
     public static String extractText(Map<String, Object> body, boolean stripMention) {
         String text = one(body);
@@ -225,7 +225,7 @@ public class WecomChannel implements ChannelAdapter, Pairing {
     @SuppressWarnings("unchecked")
     private static String one(Map<String, Object> m) {
         Object t = m.get("msgtype");
-        if ("text".equals(t) || "voice".equals(t)) { // voice arrives already transcribed
+        if ("text".equals(t) || "voice".equals(t)) { // voice 到达时已转写为文字
             Object inner = m.get(String.valueOf(t));
             return inner instanceof Map<?, ?> im ? String.valueOf(((Map<String, Object>) im).getOrDefault("content", "")) : "";
         }
@@ -249,7 +249,7 @@ public class WecomChannel implements ChannelAdapter, Pairing {
         return null;
     }
 
-    // ---------------------------------------------------------------- lifecycle
+    // ---------------------------------------------------------------- 生命周期
     @Override
     public void start(Consumer<Inbound> inbound) {
         this.inbound = inbound;
@@ -273,7 +273,7 @@ public class WecomChannel implements ChannelAdapter, Pairing {
         }
     }
 
-    /** Waits until joined (or timeout); used by tests. */
+    /** 等待直到加入成功（或超时）；供测试使用。 */
     public void join(long millis) throws InterruptedException {
         if (runner != null) {
             runner.join(millis);
@@ -307,7 +307,7 @@ public class WecomChannel implements ChannelAdapter, Pairing {
                 }
             } catch (InterruptedException e) {
                 break;
-            } catch (Exception e) { // network trouble: back off and reconnect
+            } catch (Exception e) { // 网络异常：退避后重连
                 log.warn("wecom connection failed: {}", e.getMessage());
             } finally {
                 connected = false;
@@ -375,7 +375,7 @@ public class WecomChannel implements ChannelAdapter, Pairing {
         }
         Object cmd = frame.get("cmd");
         if ("aibot_msg_callback".equals(cmd) || "aibot_event_callback".equals(cmd)) {
-            frames.add(frame); // handled off the reader so handlers may wait for acks
+            frames.add(frame); // 在读取线程之外处理，使处理器可以等待确认帧
             return;
         }
         Object headers = frame.get("headers");
@@ -425,7 +425,7 @@ public class WecomChannel implements ChannelAdapter, Pairing {
         CompletableFuture<Map<String, Object>> f = new CompletableFuture<>();
         acks.put(rid, f);
         try {
-            synchronized (sendLock) { // the JDK WebSocket allows one outstanding send at a time
+            synchronized (sendLock) { // JDK WebSocket 同一时间只允许一个未完成的发送
                 w.sendText(Json.write(frame), true).get(10, TimeUnit.SECONDS);
             }
             Map<String, Object> ack;
@@ -444,7 +444,7 @@ public class WecomChannel implements ChannelAdapter, Pairing {
         }
     }
 
-    /** Acks are matched by req_id only, so replies to one callback go out one at a time. */
+    /** 确认帧仅按 req_id 匹配，因此对同一回调的回复需逐条发送。 */
     private void reply(String reqId, Map<String, Object> body, String cmd) throws Exception {
         ReentrantLock lock = locks.computeIfAbsent(reqId, k -> new ReentrantLock());
         lock.lock();
@@ -455,7 +455,7 @@ public class WecomChannel implements ChannelAdapter, Pairing {
         }
     }
 
-    // ---------------------------------------------------------------- inbound
+    // ---------------------------------------------------------------- 入站
     private void work() {
         while (!stopping) {
             Map<String, Object> frame;
@@ -486,7 +486,7 @@ public class WecomChannel implements ChannelAdapter, Pairing {
                 try {
                     reply(rid, Map.of("msgtype", "text", "text", Map.of("content", welcome)), "aibot_respond_welcome_msg");
                 } catch (Exception ignored) {
-                    // welcome is best-effort (5-second window)
+                    // 欢迎语尽力而为（5 秒窗口）
                 }
             }
             return;
@@ -494,7 +494,7 @@ public class WecomChannel implements ChannelAdapter, Pairing {
         String msgid = String.valueOf(body.getOrDefault("msgid", ""));
         if (!msgid.isEmpty()) {
             synchronized (seen) {
-                if (!seen.add(msgid)) { // the platform may deliver a callback twice
+                if (!seen.add(msgid)) { // 平台可能重复投递同一回调
                     return;
                 }
             }
@@ -550,7 +550,7 @@ public class WecomChannel implements ChannelAdapter, Pairing {
         }
     }
 
-    // ---------------------------------------------------------------- outbound
+    // ---------------------------------------------------------------- 出站
     String liveReq(String peer) {
         Object[] c = ctx.get(peer);
         return c != null && (System.nanoTime() - (long) c[1]) / 1e9 < REPLY_TTL_S ? (String) c[0] : null;
@@ -563,7 +563,7 @@ public class WecomChannel implements ChannelAdapter, Pairing {
                 typing(peerId);
                 return null;
             }
-            case "final" -> { // proactive delivery (cron): not tied to a user message
+            case "final" -> { // 主动投递（cron）：不关联任何用户消息
                 pushMarkdown(peerId, msg.getText());
                 return null;
             }
@@ -572,7 +572,7 @@ public class WecomChannel implements ChannelAdapter, Pairing {
         }
         if ("edit".equals(msg.getKind()) && msg.getMessageId() != null) {
             Stream st = streams.get(msg.getMessageId());
-            if (st == null) { // already finished (or expired): only the last version is worth a new message
+            if (st == null) { // 已结束（或已过期）：只有最终版本值得发一条新消息
                 return msg.isDone() ? newMessage(peerId, msg.getText(), true, msg.getReasoning(), msg.getReasoningMs())
                         : msg.getMessageId();
             }
@@ -580,7 +580,7 @@ public class WecomChannel implements ChannelAdapter, Pairing {
         }
         String sid = placeholders.remove(peerId);
         Stream st = sid != null ? streams.get(sid) : null;
-        if (st != null) { // reuse the "thinking…" bubble
+        if (st != null) { // 复用 "thinking…" 气泡
             st.placeholder = false;
             return update(st, msg.getText(), msg.isDone(), msg.getReasoning(), msg.getReasoningMs());
         }
@@ -589,7 +589,7 @@ public class WecomChannel implements ChannelAdapter, Pairing {
 
     private void typing(String peer) {
         if (thinkingText.isEmpty() || streams.values().stream().anyMatch(s -> s.peer.equals(peer))) {
-            return; // a reply is already on screen for this chat
+            return; // 该聊天已有回复显示在屏幕上
         }
         String rid = liveReq(peer);
         if (rid == null) {
@@ -622,7 +622,7 @@ public class WecomChannel implements ChannelAdapter, Pairing {
         placeholders.remove(st.peer, st.id);
     }
 
-    /** Stream content: the folded {@code <think>} block (recent tail of the reasoning) followed by the answer. */
+    /** stream 内容：折叠的 {@code <think>} 块（推理过程的最近末尾部分），后接答案。 */
     public String render(String text, String reasoning, String status, long reasoningMs, boolean done) {
         String t = text == null ? "" : text;
         String r = reasoning == null ? "" : reasoning;
@@ -646,7 +646,7 @@ public class WecomChannel implements ChannelAdapter, Pairing {
 
     private String newMessage(String peer, String text, boolean done, String reasoning, long reasoningMs) throws Exception {
         String rid = liveReq(peer);
-        if (rid == null) { // nobody wrote in the last 24 h: only a proactive push is possible
+        if (rid == null) { // 最近 24 小时内无人发言：只能主动推送
             if (done) {
                 pushMarkdown(peer, render("", "", text, 0, true));
             }
@@ -656,10 +656,10 @@ public class WecomChannel implements ChannelAdapter, Pairing {
     }
 
     private String update(Stream st, String text, boolean done, String reasoning, long reasoningMs) throws Exception {
-        boolean thinkingNow = !done && (text == null || text.isBlank()); // no answer yet: keep the status visible
+        boolean thinkingNow = !done && (text == null || text.isBlank()); // 尚无答案：保持状态可见
         String content = render(text, reasoning, thinkingNow ? thinkingText : "", reasoningMs, done);
         st.content = content;
-        if (st.expired()) { // the platform closed it; the final text goes into a fresh message
+        if (st.expired()) { // 平台已将其关闭；最终文本改发一条新消息
             drop(st);
             if (done) {
                 newMessage(st.peer, text, true, reasoning, reasoningMs);
@@ -688,7 +688,7 @@ public class WecomChannel implements ChannelAdapter, Pairing {
             for (String extra : chunks.subList(1, chunks.size())) {
                 push(new Stream(rid("stream"), st.peer, st.reqId), extra, true);
             }
-        } catch (WecomException e) { // e.g. the stream timed out server-side: fall back to a proactive push
+        } catch (WecomException e) { // 例如 stream 在服务端超时：退回为主动推送
             log.warn("wecom stream reply failed ({}); pushing instead", e.getMessage());
             pushMarkdown(st.peer, content);
         } finally {
@@ -697,7 +697,7 @@ public class WecomChannel implements ChannelAdapter, Pairing {
         return st.id;
     }
 
-    /** Push the latest content of an unfinished stream, at most once per {@code editIntervalS}. */
+    /** 推送未结束 stream 的最新内容，每个 {@code editIntervalS} 最多一次。 */
     private void pump(Stream st) {
         while (!st.finished) {
             long waitMs = (long) ((st.lastPush / 1e6) + editIntervalS * 1000 - System.nanoTime() / 1e6);
@@ -717,7 +717,7 @@ public class WecomChannel implements ChannelAdapter, Pairing {
             }
             try {
                 push(st, splitBytes(c, MAX_BYTES).getFirst(), false);
-            } catch (Exception e) { // the final update will retry
+            } catch (Exception e) { // 最终更新时会重试
                 log.debug("wecom stream refresh failed: {}", e.getMessage());
                 return;
             }

@@ -11,13 +11,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Shell command safety rules: quote-aware segments → hardline / danger / safe.
+ * Shell 命令安全规则：按引号感知切分的片段 → hardline / danger / safe。
  * <ul>
- *   <li>hardline: refused in every permission mode (never even asked)</li>
- *   <li>danger: needs human approval unless the mode is {@code full}</li>
- *   <li>safe: runs without approval in {@code auto} mode</li>
+ *   <li>hardline：任何权限模式下都拒绝（连询问都不会）</li>
+ *   <li>danger：除非模式为 {@code full}，否则需人工审批</li>
+ *   <li>safe：在 {@code auto} 模式下无需审批即可执行</li>
  * </ul>
- * This is static pattern matching, not a sandbox.
+ * 这是静态模式匹配，而非沙箱。
  */
 public final class CommandRules {
     private static final Pattern ENV_ASSIGN = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]*=");
@@ -43,7 +43,7 @@ public final class CommandRules {
     record Segment(String text, String separator) {
     }
 
-    /** Split on &&, ||, ;, |, &amp; and newlines while respecting quotes. */
+    /** 按 &&、||、;、|、&amp; 和换行切分，同时尊重引号。 */
     static List<Segment> splitWithSeparators(String command) {
         List<Segment> segs = new ArrayList<>();
         StringBuilder buf = new StringBuilder();
@@ -96,7 +96,7 @@ public final class CommandRules {
         return splitWithSeparators(command).stream().map(Segment::text).toList();
     }
 
-    /** POSIX shlex.split; unbalanced quotes fall back to whitespace splitting. */
+    /** POSIX shlex.split；引号不配对时回退为按空白切分。 */
     static List<String> tokenize(String s) {
         List<String> out = new ArrayList<>();
         StringBuilder cur = new StringBuilder();
@@ -163,7 +163,7 @@ public final class CommandRules {
         return HOME_TARGETS.contains(t) || stripped.isEmpty() || stripped.equals("~") || stripped.equals("$HOME");
     }
 
-    /** Like Python's Path.resolve(): follows symlinks of the existing part (e.g. /tmp → /private/tmp). */
+    /** 类似 Python 的 Path.resolve()：跟随已存在部分的符号链接（如 /tmp → /private/tmp）。 */
     static Path realish(Path p) {
         Path abs = p.toAbsolutePath().normalize();
         Path existing = abs;
@@ -203,7 +203,7 @@ public final class CommandRules {
     record Unwrapped(String cmd, List<String> args, boolean sudo) {
     }
 
-    /** Skip env assignments and wrapper commands (sudo, env, nohup …). */
+    /** 跳过环境变量赋值和包装命令（sudo、env、nohup …）。 */
     static Unwrapped unwrap(List<String> tokens) {
         int i = 0;
         boolean sudo = false;
@@ -368,7 +368,7 @@ public final class CommandRules {
         return RuleMatch.DEFAULT;
     }
 
-    /** Highest-severity match across all segments of a shell command (command substitutions included). */
+    /** shell 命令所有片段（含命令替换）中严重级别最高的匹配。 */
     public static RuleMatch analyze(String command, Path workspace) {
         if (command == null || command.isBlank()) {
             return RuleMatch.DEFAULT;

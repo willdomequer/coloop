@@ -1,6 +1,6 @@
 package com.coloop.common;
 
-/** The request exceeds the model's context window. */
+/** 请求超出了模型的上下文窗口。 */
 public class ContextOverflowException extends ColoopException {
     public ContextOverflowException(String message) {
         super(message);

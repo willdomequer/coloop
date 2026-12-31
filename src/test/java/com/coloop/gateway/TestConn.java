@@ -8,7 +8,7 @@ import java.util.function.Predicate;
 
 import com.coloop.gateway.protocol.Connection;
 
-/** In-process connection that records frames; optional reaction to each frame. */
+/** 记录帧的进程内连接；可选地对每一帧做出响应。 */
 public class TestConn implements Connection {
     public final List<Map<String, Object>> frames = new CopyOnWriteArrayList<>();
     private final String id;

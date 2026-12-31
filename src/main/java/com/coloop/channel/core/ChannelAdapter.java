@@ -3,9 +3,9 @@ package com.coloop.channel.core;
 import java.util.function.Consumer;
 
 /**
- * Bridges an external chat system to the gateway. An adapter turns platform messages into {@link Inbound} and
- * passes them to {@code inbound}; replies come back through {@link #send}. Adapters that edit a message in place
- * receive {@code kind="edit"} updates (throttled by the router); others only get the final text.
+ * 将外部聊天系统桥接到 gateway。adapter 把平台消息转换为 {@link Inbound} 并交给 {@code inbound}；
+ * 回复通过 {@link #send} 返回。支持原地编辑消息的 adapter 会收到 {@code kind="edit"} 更新（由 router 节流）；
+ * 其他 adapter 只收到最终文本。
  */
 public interface ChannelAdapter {
     String name();
@@ -14,7 +14,7 @@ public interface ChannelAdapter {
         return false;
     }
 
-    /** Shows {@link Outbound#getReasoning()} while streaming, folded with the elapsed time when done. */
+    /** 流式输出时展示 {@link Outbound#getReasoning()}，完成后折叠并显示耗时。 */
     default boolean supportsReasoning() {
         return false;
     }
@@ -23,10 +23,10 @@ public interface ChannelAdapter {
 
     void stop();
 
-    /** Deliver a message; returns the platform message id when available. */
+    /** 投递一条消息；可用时返回平台消息 id。 */
     String send(String peerId, Outbound msg) throws Exception;
 
-    /** Human-readable connection state, or null. */
+    /** 人类可读的连接状态，或 null。 */
     default String status() {
         return null;
     }

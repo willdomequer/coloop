@@ -1,6 +1,6 @@
 package com.coloop.skill.model;
 
-/** Invalid SKILL.md or skill operation. */
+/** SKILL.md 无效或技能操作无效。 */
 public class SkillException extends IllegalArgumentException {
     public SkillException(String message) {
         super(message);

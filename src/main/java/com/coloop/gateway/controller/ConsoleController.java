@@ -10,7 +10,7 @@ import com.coloop.gateway.service.ConsoleService;
 
 import lombok.RequiredArgsConstructor;
 
-/** Serves the Vue console's index.html for every history-mode route (assets are static resources). */
+/** 为每个 history 模式路由返回 Vue 控制台的 index.html（资源文件走静态资源）。 */
 @Controller
 @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "coloop.mode", havingValue = "gateway")
 @RequiredArgsConstructor

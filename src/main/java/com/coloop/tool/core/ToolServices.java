@@ -9,20 +9,20 @@ import lombok.Getter;
 import lombok.Singular;
 
 /**
- * What a tool batch may use: domain services looked up by type (memory, skills, sessions, cron, sub-agents …),
- * plus per-batch facts. Keeps the tool framework independent of the domains that contribute tools.
+ * 一批工具可使用的内容：按类型查找的领域服务（memory、skills、sessions、cron、sub-agents …），
+ * 以及每批次的状态信息。使工具框架独立于提供工具的各个领域。
  */
 @Getter
 @Builder(toBuilder = true)
 public class ToolServices {
     @Singular("service")
     private final Map<Class<?>, Object> services;
-    /** a network tool ran in this run (or batch): memory/skill/cron writes are untrusted */
+    /** 本次运行（或批次）中执行过网络工具：memory/skill/cron 的写入不可信 */
     private final boolean untrusted;
-    /** sub-agent nesting depth of the run using these services */
+    /** 使用这些服务的运行所处的子 agent 嵌套深度 */
     private final int depth;
     private final List<String> toolNames;
-    /** forwards a child run's event to the parent run: (event, meta) */
+    /** 将子运行的事件转发给父运行：(event, meta) */
     private final BiConsumer<Object, Map<String, Object>> emit;
 
     public <T> T get(Class<T> type) {

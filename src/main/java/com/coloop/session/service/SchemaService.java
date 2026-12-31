@@ -21,7 +21,7 @@ import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-/** Applies {@code db/schema-v*.sql} once each, in order, and creates the FTS5 index (trigram when available). */
+/** 按顺序将每个 {@code db/schema-v*.sql} 各执行一次，并创建 FTS5 索引（可用时使用 trigram）。 */
 @Slf4j
 @Service
 @RequiredArgsConstructor

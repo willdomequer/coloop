@@ -1,4 +1,4 @@
--- v2: scheduled jobs and their run log
+-- v2：定时任务及其运行日志
 CREATE TABLE IF NOT EXISTS cron_jobs(
   id TEXT PRIMARY KEY,
   agent_id TEXT NOT NULL DEFAULT 'main',

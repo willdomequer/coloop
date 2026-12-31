@@ -17,10 +17,9 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 
 /**
- * SQLite {@code state.db} in the state directory. A pool of exactly one connection: each thread (or transaction)
- * borrows it exclusively, so statements never interleave and there is a single writer per process (the Python
- * edition's locking model); WAL + busy_timeout let the CLI and a gateway share the file. {@code coloop.db} overrides
- * the path (tests).
+ * 状态目录下的 SQLite {@code state.db}。连接池恰好只有一个连接：每个线程（或事务）独占借用它，
+ * 因此语句永不交错，每个进程只有一个写者（即 Python 版的加锁模型）；WAL + busy_timeout 让 CLI 和 gateway
+ * 可以共享该文件。{@code coloop.db} 可覆盖路径（用于测试）。
  */
 @Configuration
 public class PersistenceConfig {

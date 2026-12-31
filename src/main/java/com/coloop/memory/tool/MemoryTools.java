@@ -17,7 +17,7 @@ import com.coloop.tool.core.ToolSpec;
 
 import lombok.Data;
 
-/** memory_read, memory_write, memory_search. */
+/** 记忆工具：memory_read、memory_write、memory_search。 */
 public final class MemoryTools {
     private MemoryTools() {
     }
@@ -100,7 +100,7 @@ public final class MemoryTools {
 
         public String call(ToolContext ctx, WriteArgs a) {
             MemoryService s = store(ctx);
-            // provenance is decided by the runtime, not by the text: any network tool in this run → untrusted
+            // 来源由运行时决定而非文本：本次运行中用过任何网络工具 → untrusted
             String origin = ctx.services().isUntrusted() ? "untrusted" : (a.isFromUser() ? "owner" : "agent");
             try {
                 MemoryEntry e;

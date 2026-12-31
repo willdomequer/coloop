@@ -15,7 +15,7 @@ import com.coloop.tool.core.ToolSpec;
 
 import lombok.Data;
 
-/** read_file, write_file, edit_file — always confined to the workspace. */
+/** read_file、write_file、edit_file —— 始终限制在工作区内。 */
 public final class FileTools {
     private FileTools() {
     }

@@ -1,6 +1,6 @@
 package com.coloop.tool.core;
 
-/** A tool: metadata + handler. {@code A} is the argument class described by {@link ToolSpec#getArgsType()}. */
+/** 工具：元数据 + 处理器。{@code A} 为 {@link ToolSpec#getArgsType()} 描述的参数类。 */
 public interface Tool<A> {
     ToolSpec spec();
 

@@ -26,7 +26,7 @@
         ORDER BY s.updated_at DESC LIMIT #{limit}
     </select>
 
-    <!-- most recently updated non-empty sessions, optionally for one workspace -->
+    <!-- 最近更新的非空会话，可选限定某个 workspace -->
     <select id="listRecent" resultType="com.coloop.session.model.SessionEntity">
         SELECT <include refid="columns"/> FROM sessions s
         WHERE s.archived_at IS NULL AND EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id)

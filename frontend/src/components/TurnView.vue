@@ -5,7 +5,7 @@ import MessageItem from './MessageItem.vue'
 
 const props = defineProps<{ turn: Turn; live: boolean }>()
 const expanded = ref(false)
-// while the round is still running everything is shown; once it is done the process folds away
+// 本轮运行中全部展示；完成后过程部分自动折叠
 const foldable = computed(() => !props.live && props.turn.process.length > 0)
 const showProcess = computed(() => props.live || expanded.value)
 const label = computed(() => processLabel(props.turn))

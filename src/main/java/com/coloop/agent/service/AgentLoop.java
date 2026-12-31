@@ -46,8 +46,8 @@ import lombok.Getter;
 import lombok.Setter;
 
 /**
- * Drives model ↔ tool turns for one run and emits {@link RunEvent}s to a consumer. Persists the transcript and run
- * rows, compacts at the window threshold (or on context overflow), and honors steer / abort.
+ * 驱动单次运行中的模型 ↔ 工具轮次，并向消费者发出 {@link RunEvent}。持久化对话记录和运行记录行，
+ * 在达到窗口阈值（或上下文溢出）时进行压缩，并响应 steer / abort。
  */
 @Getter
 @Setter
@@ -77,7 +77,7 @@ public class AgentLoop {
     private UsageMeter meter = new UsageMeter();
     private volatile ClarifyHandler clarifyHandler;
     private HookBus hooks;
-    /** extra services offered to tools by other domains (cron, sub-agents …), looked up by type */
+    /** 其他领域（cron、子 agent …）提供给工具的额外服务，按类型查找 */
     private final Map<Class<?>, Object> extraServices = new LinkedHashMap<>();
 
     public AgentLoop(ModelRouter router, ToolRegistry registry, Path workspace, ColoopConfig config,
@@ -109,7 +109,7 @@ public class AgentLoop {
         return (T) extraServices.get(type);
     }
 
-    /** Metered view of whatever router is current (/model swaps it); usage is attributed to the serving model. */
+    /** 当前 router（/model 会替换它）的计量视图；用量记到实际提供服务的模型名下。 */
     LlmStream metered() {
         return (req, sink) -> {
             ModelRouter r = router;
@@ -140,7 +140,7 @@ public class AgentLoop {
         };
     }
 
-    // ---------------------------------------------------------------- helpers
+    // ---------------------------------------------------------------- 辅助方法
     void record(RunContext rc, Map<String, Object> msg) {
         rc.getHistory().add(msg);
         if (store != null) {
@@ -161,7 +161,7 @@ public class AgentLoop {
         return w != null ? w : Tokens.window(model(rc));
     }
 
-    /** Take the session's memory / skills snapshot if it doesn't have one yet. */
+    /** 若会话尚无记忆 / 技能快照，则生成一份。 */
     void ensureSnapshots(RunContext rc) {
         if (rc.getMemorySnapshot() == null) {
             String snap = "";
@@ -182,7 +182,7 @@ public class AgentLoop {
         }
     }
 
-    /** System prompt (+ checkpoint) followed by the uncovered part of the history. */
+    /** System prompt（+ 检查点），后接历史中未被覆盖的部分。 */
     public List<Map<String, Object>> buildView(RunContext rc) {
         ensureSnapshots(rc);
         PromptBuilder pb = promptBuilder;
@@ -216,7 +216,7 @@ public class AgentLoop {
         for (int i = start; i < h.size(); i++) {
             Map<String, Object> msg = h.get(i);
             String extra = rc.getRecall().get(i);
-            if (extra != null) { // hidden context: sent to the model, never stored
+            if (extra != null) { // 隐藏上下文：发送给模型，但从不存储
                 Map<String, Object> copy = new LinkedHashMap<>(msg);
                 copy.put("content", (msg.get("content") == null ? "" : msg.get("content")) + extra);
                 msg = copy;
@@ -226,12 +226,12 @@ public class AgentLoop {
         return view;
     }
 
-    /** Estimated size of the next request, calibrated by real usage when available. */
+    /** 下一次请求的估算大小，有实际用量时据此校准。 */
     public int contextTokens(RunContext rc) {
         return (int) (Tokens.estimateMessages(buildView(rc)) * rc.getTokenScale());
     }
 
-    /** Fold older turns into a checkpoint (auto-compaction and /compact). */
+    /** 将较早的轮次折叠为检查点（自动压缩和 /compact）。 */
     public Checkpoint compact(RunContext rc, String guidance, Integer protectLastN) {
         Checkpoint cp = compactor.compact(metered(), model(rc), rc.getHistory(), rc.getCheckpoint(), guidance,
                 protectLastN, window(rc));
@@ -240,7 +240,7 @@ public class AgentLoop {
         }
         rc.setCheckpoint(cp);
         rc.addTotal("compactions", 1);
-        rc.setMemorySnapshot(null); // re-inject current memory after compaction
+        rc.setMemorySnapshot(null); // 压缩后重新注入当前记忆
         if (store != null) {
             store.addCompaction(rc.getSessionId(), cp.covered(), cp.summary(), cp.tokensBefore(), cp.tokensAfter());
         }
@@ -252,13 +252,13 @@ public class AgentLoop {
             return compact(rc, null, protect);
         } catch (AbortedException e) {
             throw e;
-        } catch (RuntimeException e) { // compaction failures never kill the run; the trim fallback still applies
+        } catch (RuntimeException e) { // 压缩失败绝不终止运行；仍会走裁剪兜底
             return null;
         }
     }
 
-    // ---------------------------------------------------------------- main
-    /** Run one user message to completion; every event goes to {@code sink}. Blocking. */
+    // ---------------------------------------------------------------- 主流程
+    /** 运行一条用户消息直至完成；所有事件都发往 {@code sink}。阻塞调用。 */
     public void run(RunContext rc, String userInput, AbortSignal abort, Consumer<RunEvent> sink) {
         String rid = rc.getRunId() == null || rc.getRunId().isEmpty() ? Texts.newId() : rc.getRunId();
         rc.setRunId(rid);
@@ -296,7 +296,7 @@ public class AgentLoop {
                 String error = fin instanceof RunEvent.RunFailed f ? f.error() : null;
                 store.finishRun(rid, status, usage.get("input_tokens"), usage.get("output_tokens"), usage.get("turns"), error);
             }
-            rc.setRunId(""); // the next run in this session gets a fresh id
+            rc.setRunId(""); // 本会话的下一次运行将获得新 id
         }
     }
 
@@ -325,7 +325,7 @@ public class AgentLoop {
             used++;
             usage.merge("turns", 1, Integer::sum);
             String steer;
-            while ((steer = rc.getInbox().poll()) != null) { // safe point: no tool call pending
+            while ((steer = rc.getInbox().poll()) != null) { // 安全点：没有待处理的工具调用
                 record(rc, Map.of("role", "user", "content", steer));
                 sink.accept(new RunEvent.SteerApplied(rid, steer));
             }
@@ -342,7 +342,7 @@ public class AgentLoop {
                     estimate = Tokens.estimateMessages(messages);
                 }
             }
-            messages = Tokens.fit(messages, window, reserve); // last resort if compaction failed
+            messages = Tokens.fit(messages, window, reserve); // 压缩失败时的最后手段
 
             StringBuilder text = new StringBuilder();
             List<LlmEvent.ToolCall> toolCalls = new ArrayList<>();
@@ -366,7 +366,7 @@ public class AgentLoop {
                                 usage.merge("output_tokens", u.outputTokens(), Integer::sum);
                                 if (u.inputTokens() > 0) {
                                     rc.setLastInputTokens(u.inputTokens());
-                                    // learn how far off the estimate is (includes tool schemas); clamp outliers
+                                    // 学习估算值的偏差（包含工具 schema）；对异常值做截断
                                     rc.setTokenScale(Math.min(4.0, Math.max(0.5, u.inputTokens() / (double) Math.max(1, est))));
                                 }
                             }
@@ -379,7 +379,7 @@ public class AgentLoop {
                     throw new AbortedException();
                 }
             } catch (AbortedException e) {
-                if (!text.toString().isBlank()) { // keep what the user already saw for the next turn's context
+                if (!text.toString().isBlank()) { // 保留用户已看到的内容，作为下一轮的上下文
                     record(rc, Map.of("role", "assistant", "content", text + "\n\n[interrupted by user]"));
                 }
                 sink.accept(new RunEvent.RunAborted(rid, "aborted"));
@@ -393,7 +393,7 @@ public class AgentLoop {
                     if (cp == ABORTED) {
                         return;
                     }
-                    if (cp != null) { // compact once and retry this turn
+                    if (cp != null) { // 压缩一次并重试本轮
                         sink.accept(new RunEvent.ContextCompacted(rid, cp.tokensBefore(), cp.tokensAfter()));
                         continue;
                     }
@@ -447,7 +447,7 @@ public class AgentLoop {
         }
     }
 
-    /** Execute one tool batch; returns false when the run ended (aborted). */
+    /** 执行一批工具调用；运行已结束（被中止）时返回 false。 */
     private boolean runTools(RunContext rc, String rid, String text, List<LlmEvent.ToolCall> toolCalls,
                              AbortSignal abort, Consumer<RunEvent> sink) {
         List<Map<String, Object>> calls = new ArrayList<>();
@@ -469,7 +469,7 @@ public class AgentLoop {
 
         boolean batchNetwork = toolCalls.stream().anyMatch(c -> capability(c.name()) == Capability.NETWORK);
         ToolContext tctx = ToolContext.builder().runId(rid).sessionId(rc.getSessionId()).agentId(rc.getAgentId())
-                .workspace(rc.getWorkspace()).permissionMode(rc.getPermissionMode()) // frozen for this run
+                .workspace(rc.getWorkspace()).permissionMode(rc.getPermissionMode()) // 本次运行内固定不变
                 .abort(abort).services(services(rc, rc.isNetworkUsed() || batchNetwork, rid, sink)).build();
         for (LlmEvent.ToolCall tc : toolCalls) {
             sink.accept(new RunEvent.ToolStarted(rid, tc.id(), tc.name(),
@@ -521,7 +521,7 @@ public class AgentLoop {
         return t == null ? null : t.spec().getCapability();
     }
 
-    /** Services visible to this batch's tools. {@code sink} receives events forwarded by sub-agents. */
+    /** 本批工具可见的服务。{@code sink} 接收子 agent 转发的事件。 */
     ToolServices services(RunContext rc, boolean untrusted, String rid, Consumer<RunEvent> sink) {
         ToolServices.ToolServicesBuilder b = ToolServices.builder().untrusted(untrusted).depth(getDepth())
                 .toolNames(registry.names())
@@ -544,7 +544,7 @@ public class AgentLoop {
         return b.build();
     }
 
-    /** Nesting depth of sub-agent loops (0 for the top-level agent). */
+    /** 子 agent loop 的嵌套深度（顶层 agent 为 0）。 */
     private int depth = 0;
 
     private void pluginPrompt(RunContext rc) {
@@ -569,7 +569,7 @@ public class AgentLoop {
         rc.setPluginContext(new String[]{String.join("\n\n", pre), String.join("\n\n", post)});
     }
 
-    /** Attach trigger-matched core memories that are not already in the session snapshot. */
+    /** 附加命中触发词、且尚未包含在会话快照中的核心记忆。 */
     private void recall(RunContext rc, String userInput) {
         if (memory == null) {
             return;
@@ -579,7 +579,7 @@ public class AgentLoop {
         try {
             hits = memory.triggered(userInput, rc.getMemorySnapshot(), config.getMemory().getRecallMax());
         } catch (RuntimeException e) {
-            return; // recall is best-effort
+            return; // 召回仅尽力而为
         }
         if (!hits.isEmpty()) {
             StringBuilder lines = new StringBuilder();
@@ -595,7 +595,7 @@ public class AgentLoop {
                 .temperature(config.getModel().getTemperature()).maxTokens(config.getModel().getMaxTokens()).build();
     }
 
-    /** Load a stored session into {@code rc}: transcript, latest checkpoint and usage totals. */
+    /** 将已存储的会话加载到 {@code rc}：对话记录、最新检查点和用量累计。 */
     public static RunContext restore(SessionService store, RunContext rc) {
         rc.getHistory().addAll(store.loadMessages(rc.getSessionId()));
         CompactionEntity cp = store.latestCompaction(rc.getSessionId());

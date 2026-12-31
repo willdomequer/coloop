@@ -8,8 +8,8 @@ import java.util.Map;
 import com.coloop.agent.event.RunEvent;
 
 /**
- * Gateway wire protocol v1: JSON text frames {@code req} / {@code res} / {@code event}. Field names are identical to
- * the Python edition, so the Vue console and {@code coloop chat --remote} work unchanged.
+ * Gateway 线路协议 v1：JSON 文本帧 {@code req} / {@code res} / {@code event}。字段名与 Python 版完全一致，
+ * 因此 Vue 控制台和 {@code coloop chat --remote} 无需改动即可使用。
  */
 public final class Protocol {
     public static final int VERSION = 1;
@@ -59,7 +59,7 @@ public final class Protocol {
         return f;
     }
 
-    /** A RunEvent → (event name, payload). */
+    /** RunEvent →（事件名, payload）。 */
     public static Map.Entry<String, Map<String, Object>> agentPayload(RunEvent ev, String sessionKey) {
         Map<String, Object> p = new LinkedHashMap<>();
         p.put("runId", ev.runId());
@@ -132,7 +132,7 @@ public final class Protocol {
         return Map.entry("agent", p);
     }
 
-    /** Transcript → UI items: user / assistant text, and tool calls merged with their results. */
+    /** Transcript → UI 条目：user / assistant 文本，以及与结果合并后的工具调用。 */
     public static List<Map<String, Object>> historyItems(List<Map<String, Object>> messages) {
         List<Map<String, Object>> items = new ArrayList<>();
         Map<String, Map<String, Object>> calls = new LinkedHashMap<>();

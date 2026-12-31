@@ -1,8 +1,8 @@
 package com.coloop.tool.core;
 
-/** What a tool can affect; the permission policy decides per capability. */
+/** 工具可影响的范围；权限策略按能力逐项决策。 */
 public enum Capability {
-    READ, WRITE, EXEC, NETWORK, EXTERNAL, /** agent-level state (memory, todo, skills, clarify) */ AGENT;
+    READ, WRITE, EXEC, NETWORK, EXTERNAL, /** agent 级状态（memory、todo、skills、clarify） */ AGENT;
 
     public String wire() {
         return name().toLowerCase();

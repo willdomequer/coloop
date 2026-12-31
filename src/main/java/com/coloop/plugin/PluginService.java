@@ -24,9 +24,9 @@ import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Discovers and loads plugins: classpath → personal jars ({@code <home>/plugins/*.jar}) → workspace jars
- * ({@code <ws>/.coloop/plugins/*.jar}). A name found earlier wins. Load failures are recorded, never thrown; tools
- * a failing plugin registered are rolled back.
+ * 发现并加载插件：classpath → 个人 jar（{@code <home>/plugins/*.jar}）→ 工作区 jar
+ * （{@code <ws>/.coloop/plugins/*.jar}）。同名时先发现者优先。加载失败只记录、绝不抛出；
+ * 失败插件已注册的工具会被回滚。
  */
 @Slf4j
 public class PluginService {
@@ -53,7 +53,7 @@ public class PluginService {
         return 0;
     }
 
-    /** Tiny range check: comma-separated clauses of >=, >, <=, <, ==. */
+    /** 简易版本范围检查：以逗号分隔的 >=、>、<=、<、== 子句。 */
     public static boolean versionOk(String spec, String version) {
         int[] cur = versionTuple(version);
         for (String raw : spec.split(",")) {
@@ -116,7 +116,7 @@ public class PluginService {
                                 continue;
                             }
                             any = true;
-                            if (seen.add(p.name())) { // an earlier source with the same name wins
+                            if (seen.add(p.name())) { // 同名时较早的来源优先
                                 out.add(new Found(new PluginInfo(p.name(), root.getKey(), jar.toString()), p));
                             }
                         }
@@ -157,10 +157,10 @@ public class PluginService {
                 f.plugin().setup(new PluginApi(info, registry, hooks, new LinkedHashMap<>(pc), channels,
                         cfg.isAllowToolOverride(), cfg.getTrusted().contains(info.getName())));
                 info.setLoaded(true);
-            } catch (Exception | LinkageError e) { // a broken plugin never blocks startup
+            } catch (Exception | LinkageError e) { // 损坏的插件绝不阻塞启动
                 info.setError(e.getClass().getSimpleName() + ": " + e.getMessage());
                 log.warn("plugin {} failed to load: {}", info.getName(), info.getError());
-                info.getTools().forEach(registry::remove); // roll back half-registered tools
+                info.getTools().forEach(registry::remove); // 回滚注册了一半的工具
                 info.getTools().clear();
                 info.getChannels().forEach(channels::remove);
             }

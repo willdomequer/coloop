@@ -5,7 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Ordered set of tools offered to the model. */
+/** 提供给模型的有序工具集合。 */
 public class ToolRegistry {
     private final Map<String, Tool<?>> tools = new LinkedHashMap<>();
 

@@ -40,7 +40,7 @@ class SubagentTest extends TestContext {
     @TempDir
     Path ws;
 
-    /** Answers by inspecting the request (parent vs. child), so parallel children don't race a shared script. */
+    /** 通过检查请求（父 vs. 子）来作答，使并行的子 agent 不会争抢同一份脚本。 */
     static class Routed implements Provider {
         final Function<ChatRequest, List<Object>> handler;
         final long delayMs;
@@ -125,7 +125,7 @@ class SubagentTest extends TestContext {
         assertThat(Loops.last(evs, RunEvent.RunFinished.class).text()).isEqualTo("all done");
         List<ChatRequest> children = p.calls.stream().filter(SubagentTest::isChild).toList();
         assertThat(children).hasSize(2);
-        for (ChatRequest r : children) { // no parent history leaks into a child
+        for (ChatRequest r : children) { // 父 agent 的历史不会泄漏到子 agent
             assertThat(r.getMessages()).noneMatch(m -> "do both".equals(m.get("content")));
             assertThat(lastContent(r)).contains("Context from the parent agent:\ndir=/x");
         }
@@ -182,10 +182,10 @@ class SubagentTest extends TestContext {
         SubagentService m1 = mgr(2, 3, 8, 30);
         List<RunEvent> evs = Loops.run(loop(ws, new Routed(h, 50), m1, false, null), rc("p"), "go");
         assertThat(Loops.last(evs, RunEvent.RunFinished.class).text()).isEqualTo("done");
-        assertThat(m1.getPeak()).isEqualTo(3); // never more than maxParallel per call
+        assertThat(m1.getPeak()).isEqualTo(3); // 每次调用不超过 maxParallel
         SubagentService m2 = mgr(2, 4, 2, 30);
         Loops.run(loop(ws, new Routed(h, 50), m2, false, null), rc("p"), "go");
-        assertThat(m2.getPeak()).isEqualTo(2); // global cap wins
+        assertThat(m2.getPeak()).isEqualTo(2); // 全局上限优先
     }
 
     @Test
@@ -205,7 +205,7 @@ class SubagentTest extends TestContext {
         });
         RunContext rc = RunContext.builder().sessionId("p").workspace(ws).permissionMode("full").build();
         Loops.run(loop, rc, "go");
-        assertThat(asked).containsExactly("ls"); // parent is `full`, child runs at `ask` → even `ls` needs approval
+        assertThat(asked).containsExactly("ls"); // 父 agent 为 `full`，子 agent 以 `ask` 运行 → 连 `ls` 也需要审批
         assertThat(PermissionPolicy.stricter("full", "ask")).isEqualTo("ask");
         assertThat(PermissionPolicy.stricter("read_only", "ask")).isEqualTo("read_only");
 
@@ -254,6 +254,6 @@ class SubagentTest extends TestContext {
             roots.add(m.rootSession(req.sessionId()));
             return "allow_once";
         }), rc("top"), "go");
-        assertThat(roots).containsExactly("top"); // approvals for a child surface in the user's session
+        assertThat(roots).containsExactly("top"); // 子 agent 的审批会出现在用户的会话中
     }
 }

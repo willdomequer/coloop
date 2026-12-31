@@ -2,7 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import ChatView from '@/views/ChatView.vue'
 import { takeToken } from '@/api/ws'
 
-// Must run before createWebHistory() reads location, or the redirect would carry #token=… along.
+// 必须在 createWebHistory() 读取 location 之前执行，否则重定向会带上 #token=…。
 takeToken()
 
 export const router = createRouter({

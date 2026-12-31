@@ -12,7 +12,7 @@ import java.util.Map;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-/** JSON schema for tool-argument classes (String, numbers, booleans, lists, nested classes), plus validation. */
+/** 为工具参数类（String、数字、布尔、列表、嵌套类）生成 JSON schema，并提供校验。 */
 public final class Schemas {
     private Schemas() {
     }
@@ -114,7 +114,7 @@ public final class Schemas {
         return p;
     }
 
-    /** Required fields present, enums respected, numeric bounds held. Returns an error message or null. */
+    /** 检查必填字段存在、枚举值合法、数值在范围内。返回错误信息或 null。 */
     public static String validate(Object args) {
         for (Field f : fields(args.getClass())) {
             Param param = f.getAnnotation(Param.class);
