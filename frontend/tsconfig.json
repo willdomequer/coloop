@@ -15,7 +15,7 @@
     "skipLibCheck": true,
     "types": ["vite/client", "vitest/globals", "node"],
     "baseUrl": ".",
-    "paths": { "@/*": ["src/*"] }
+    "paths": { "@/*": ["src/*"], "@img/*": ["../docs/img/*"] }
   },
   "include": ["src/**/*.ts", "src/**/*.vue", "tests/**/*.ts", "env.d.ts", "vite.config.ts"]
 }

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img">
+<title>coloop 定稿应用图标</title>
+<desc>冷调板岩蓝 squircle 内的亮蓝色 C 形开口环，开口右侧为橙色节点</desc>
+<path d="M86 28 L170 28 C200 28 228 56 228 86 L228 170 C228 200 200 228 170 228 L86 228 C56 228 28 200 28 170 L28 86 C28 56 56 28 86 28 Z" fill="#1E293B"/>
+<path d="M161.43 167.84 A52 52 0 1 1 161.43 88.16" fill="none" stroke="#00A3F5" stroke-width="23" stroke-linecap="round"/>
+<circle cx="200.5" cy="128" r="15" fill="#FFA500"/>
+</svg>

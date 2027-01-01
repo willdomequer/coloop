@@ -8,6 +8,7 @@ import SessionList from '@/components/SessionList.vue'
 import TurnView from '@/components/TurnView.vue'
 import { groupTurns } from '@/stores/turns'
 import ApprovalCard from '@/components/ApprovalCard.vue'
+import logoUrl from '@img/coloop-logo-reversed.svg' // 深色聊天区：用反白横版主标
 import ClarifyCard from '@/components/ClarifyCard.vue'
 
 const conn = useConnection()
@@ -132,7 +133,7 @@ watch(
       <div ref="scroller" class="scroll">
         <div class="inner">
           <div v-if="!chat.items.length" class="empty">
-            <div class="big">⟳</div>
+            <img class="big" :src="logoUrl" alt="coloop" />
             <p>有什么可以帮你？</p>
             <p class="muted">Enter 发送 · Shift+Enter 换行 · 运行中 Esc 中断</p>
           </div>
@@ -174,7 +175,7 @@ watch(
 .scroll { flex: 1; overflow: auto; }
 .inner { max-width: 860px; margin: 0 auto; padding: 16px 24px 24px; }
 .empty { text-align: center; margin-top: 18vh; }
-.empty .big { font-size: 48px; color: var(--accent); }
+.empty .big { display: block; height: 96px; margin: 0 auto 4px; }
 .thinking { font-size: 12px; margin: 8px 0; }
 .composer { padding: 0 24px 16px; max-width: 908px; width: 100%; margin: 0 auto; }
 .box { padding: 8px 10px; }

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 120" width="300" height="120" role="img">
+<title>coloop 反白横版主标</title>
+<desc>用于深色背景的无底板版本：亮蓝色 C 形环、橙色节点与白色字标</desc>
+<g transform="translate(0, 12) scale(0.375)">
+<path d="M161.43 167.84 A52 52 0 1 1 161.43 88.16" fill="none" stroke="#00A3F5" stroke-width="23" stroke-linecap="round"/>
+<circle cx="200.5" cy="128" r="15" fill="#FFA500"/>
+</g>
+<text x="108" y="76" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="44" font-weight="500" letter-spacing="-1.5" fill="#FFFFFF">coloop</text>
+</svg>

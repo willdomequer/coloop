@@ -37,6 +37,7 @@ import lombok.Getter;
 /** 根据配置组装 agent loop：模型 router、工具、审批、记忆、技能、插件。 */
 @Getter
 public final class AgentRuntime {
+
     private final AgentLoop loop;
     private final PluginService plugins;
 

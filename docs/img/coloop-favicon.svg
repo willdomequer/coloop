@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img">
+<title>coloop favicon 32px</title>
+<desc>小尺寸优化版：略微加粗 C 环并放大节点以保证 32 像素下可辨识</desc>
+<g transform="scale(0.125)">
+<path d="M86 28 L170 28 C200 28 228 56 228 86 L228 170 C228 200 200 228 170 228 L86 228 C56 228 28 200 28 170 L28 86 C28 56 56 28 86 28 Z" fill="#1E293B"/>
+<path d="M161.43 167.84 A52 52 0 1 1 161.43 88.16" fill="none" stroke="#00A3F5" stroke-width="25" stroke-linecap="round"/>
+<circle cx="200.5" cy="128" r="17" fill="#FFA500"/>
+</g>
+</svg>

@@ -75,8 +75,8 @@ public class GatewayRuntime {
                 out.put("telegram", new TelegramChannel(token, ch.getTelegram().getAllowFrom(), ch.getTelegram().getApiBase()));
             }
         }
-        if (ch.getWecom().isEnabled()) {
-            var w = ch.getWecom();
+        var w = ch.getWecom();
+        if (w.isEnabled()) {
             String bot = System.getenv(w.getBotIdEnv());
             String secret = System.getenv(w.getSecretEnv());
             if (bot == null || bot.isBlank() || secret == null || secret.isBlank()) {
@@ -85,8 +85,17 @@ public class GatewayRuntime {
                 out.put("wecom", new WecomChannel(bot, secret, w.getAllowFrom(), w.getUrl(), w.getEditIntervalS(),
                         w.getWelcome(), w.getThinkingText(), w.isShowThinking(), w.getThinkingTailBytes(), 30, 5));
             }
+        } else if (present(w.getBotIdEnv()) && present(w.getSecretEnv())) {
+            // 环境变量已配但开关没开：很常见的"没反应"原因，启动时明确提示
+            warn.accept("wecom channel is off (channels.wecom.enabled = false) although " + w.getBotIdEnv() + " / "
+                    + w.getSecretEnv() + " are set; set channels.wecom.enabled = true in coloop.toml");
         }
         return out;
+    }
+
+    private static boolean present(String env) {
+        String v = System.getenv(env);
+        return v != null && !v.isBlank();
     }
 
     public void start() {

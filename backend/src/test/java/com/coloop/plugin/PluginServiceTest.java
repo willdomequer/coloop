@@ -256,7 +256,7 @@ class PluginServiceTest {
 
     @Test
     void examplePluginToolUsedByModel() throws Exception {
-        Path example = Path.of("examples/plugins/hello-time");
+        Path example = Path.of("../plugins/hello-time"); // surefire 的工作目录是 backend/
         String src = Files.readString(example.resolve("src/com/example/hellotime/HelloTimePlugin.java"));
         String service = Files.readString(example.resolve("META-INF/services/" + ColoopPlugin.class.getName())).strip();
         jar(personal(), "hello-time", Map.of(service, src), service);
